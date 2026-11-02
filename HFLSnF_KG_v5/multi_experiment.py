@@ -103,8 +103,8 @@ def model_hash(model):
     return digest.hexdigest()
 
 
-def validate_configurations(paths):
-    """每种数据分区仅复算一次，核对同场景共同配方及各方法真实调度。"""
+def validate_configurations(paths, group_by_learning_rate=False):
+    """每种分区仅复算一次；显式学习率对照可按学习率分组校验共同配方。"""
 
     if not paths:
         raise ValueError("至少需要一份配置")
@@ -133,6 +133,9 @@ def validate_configurations(paths):
             if expected and expected != actual:
                 raise ValueError("配置{}与真实计算不一致".format(field))
         group = (args.network_topology, args.dataset, int(args.random_seed))
+        if group_by_learning_rate:
+            # 仅扩展比较分组，仍严格检查每档内部的其他训练条件。
+            group += (float(args.learning_rate), float(args.lr))
         conditions = {key: value for key, value in vars(args).items() if key not in excluded}
         if group in common_conditions and common_conditions[group] != conditions:
             raise ValueError("同一网络、数据集和种子的共同训练参数不一致")
