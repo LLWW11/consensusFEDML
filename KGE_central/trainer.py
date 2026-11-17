@@ -1,4 +1,4 @@
-"""集中式TransE训练、验证选择和最终测试流程。"""
+"""集中式TransE训练、验证选模和测试流程。"""
 
 from __future__ import annotations
 
@@ -46,6 +46,15 @@ class CentralizedTransETrainer:
         "val_hits_at_10",
         "val_evaluated_triple_count",
     )
+    TEST_METRICS = (
+        "mrr",
+        "mean_rank",
+        "hits_at_1",
+        "hits_at_3",
+        "hits_at_10",
+        "evaluated_triple_count",
+        "evaluated_query_count",
+    )
 
     def __init__(
         self,
@@ -77,6 +86,7 @@ class CentralizedTransETrainer:
             getattr(args, "adversarial_temperature", 1.0)
         )
         self.eval_every = int(getattr(args, "eval_every", 1))
+        self.test_eval_every = int(getattr(args, "test_eval_every", 0))
         self.validation_max_triples = int(
             getattr(args, "validation_max_triples", 0)
         )
@@ -153,6 +163,8 @@ class CentralizedTransETrainer:
             raise ValueError("adversarial_temperature必须大于0")
         if self.eval_every <= 0:
             raise ValueError("eval_every必须大于0")
+        if self.test_eval_every < 0:
+            raise ValueError("test_eval_every不能小于0")
         if self.monitor_validation_max_triples < 0:
             raise ValueError("monitor_validation_max_triples不能小于0")
         if self.validation_selection not in {
@@ -336,6 +348,19 @@ class CentralizedTransETrainer:
             ),
         )
 
+    def _evaluate_test(self) -> Dict[str, float]:
+        """以相同候选范围和采样种子计算周期测试和最终测试指标。"""
+
+        return self.evaluator.evaluate(
+            self.model,
+            self.dataset.test_triples,
+            self.device,
+            max_triples=self.test_max_triples,
+            seed=self.seed + 29,
+            candidate_batch_size=self.candidate_batch_size,
+            query_batch_size=self.query_batch_size,
+        )
+
     def _metric_row(
         self,
         epoch: int,
@@ -413,8 +438,9 @@ class CentralizedTransETrainer:
         epoch_seconds: float,
         monitoring_metrics: Optional[Dict[str, float]],
         validation_metrics: Optional[Dict[str, float]],
+        test_metrics: Optional[Dict[str, float]] = None,
     ) -> None:
-        """向终端逐epoch打印损失、监控指标和正式选模指标。"""
+        """向终端逐epoch打印损失和本周期已计算的评估指标。"""
 
         parts = [
             "[Epoch {}/{}]".format(epoch, self.epochs),
@@ -483,6 +509,13 @@ class CentralizedTransETrainer:
                     ),
                 ]
             )
+        if test_metrics is not None:
+            parts.extend(
+                [
+                    "测试MRR={:.6f}".format(test_metrics["mrr"]),
+                    "测试Hits@10={:.6f}".format(test_metrics["hits_at_10"]),
+                ]
+            )
         print(" | ".join(parts), flush=True)
 
     def train(self, result_dir: Path) -> Dict[str, object]:
@@ -501,15 +534,17 @@ class CentralizedTransETrainer:
         )
         best_val_mrr = -math.inf
         best_epoch = 0
+        best_test_metrics = None
         evaluations_without_improvement = 0
         epochs_ran = 0
 
+        metric_fields = list(self.METRIC_FIELDS)
+        if self.test_eval_every:
+            metric_fields.extend("test_" + name for name in self.TEST_METRICS)
         with metrics_path.open(
             "w", encoding="utf-8-sig", newline=""
         ) as metrics_file:
-            writer = csv.DictWriter(
-                metrics_file, fieldnames=list(self.METRIC_FIELDS)
-            )
+            writer = csv.DictWriter(metrics_file, fieldnames=metric_fields)
             writer.writeheader()
             for epoch in range(1, self.epochs + 1):
                 epoch_started_at = time.perf_counter()
@@ -545,9 +580,16 @@ class CentralizedTransETrainer:
                         best_state = clone_state_dict(
                             self.model.state_dict(), to_cpu=True
                         )
+                        best_test_metrics = None
                         evaluations_without_improvement = 0
                     else:
                         evaluations_without_improvement += 1
+                test_metrics = None
+                if self.test_eval_every and epoch % self.test_eval_every == 0:
+                    test_metrics = self._evaluate_test()
+                    if epoch == best_epoch:
+                        # 复用同一个检查点的测试结果，避免结束时重复计算。
+                        best_test_metrics = test_metrics
                 epoch_seconds = time.perf_counter() - epoch_started_at
                 self._print_epoch_progress(
                     epoch,
@@ -555,16 +597,23 @@ class CentralizedTransETrainer:
                     epoch_seconds,
                     monitoring_metrics,
                     validation_metrics,
+                    test_metrics,
                 )
-                writer.writerow(
-                    self._metric_row(
-                        epoch,
-                        training_metrics,
-                        epoch_seconds,
-                        monitoring_metrics,
-                        validation_metrics,
+                row = self._metric_row(
+                    epoch,
+                    training_metrics,
+                    epoch_seconds,
+                    monitoring_metrics,
+                    validation_metrics,
+                )
+                if test_metrics is not None:
+                    row.update(
+                        {
+                            "test_" + name: test_metrics[name]
+                            for name in self.TEST_METRICS
+                        }
                     )
-                )
+                writer.writerow(row)
                 metrics_file.flush()
                 epochs_ran = epoch
                 if (
@@ -579,14 +628,10 @@ class CentralizedTransETrainer:
         final_validation = self._evaluate_validation(
             self.final_validation_max_triples
         )
-        final_test = self.evaluator.evaluate(
-            self.model,
-            self.dataset.test_triples,
-            self.device,
-            max_triples=self.test_max_triples,
-            seed=self.seed + 29,
-            candidate_batch_size=self.candidate_batch_size,
-            query_batch_size=self.query_batch_size,
+        final_test = (
+            best_test_metrics
+            if best_test_metrics is not None
+            else self._evaluate_test()
         )
         return {
             "task": "centralized_knowledge_graph_completion",
@@ -611,6 +656,7 @@ class CentralizedTransETrainer:
                 self.monitor_validation_max_triples
             ),
             "selection_eval_every": self.eval_every,
+            "test_eval_every": self.test_eval_every,
             "selection_validation_max_triples": (
                 self.validation_max_triples
             ),

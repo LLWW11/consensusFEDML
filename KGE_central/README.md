@@ -97,6 +97,20 @@ python -m KGE_central.run --config KGE_central/configs/centralized_wn18rr_strong
 
 正式配置强制要求CUDA。本机CPU加载检查和小图训练只验证代码链路，不计入正式精度。不会自动修改训练配方或降级为CPU正式训练。
 
+## PyKEEN 默认训练超参数对照
+
+在仓库根目录运行：
+
+```powershell
+python -m KGE_central.run --config KGE_central/configs/centralized_pykeen_default_hparams_cuda.yaml
+```
+
+配置默认使用 FB15k-237、种子 42 和 CUDA。将 `data_args.dataset` 改为 `wn18rr` 可使用同一配方运行 WN18RR。训练采用 50 维 L1 TransE 和现有的 sLCWA 式采样训练循环，使用 Adam（学习率 `1e-3`）、间隔排序损失（margin 为 1）、批量大小 256、每个正样本 1 个负样本，共 450 个 epoch。
+
+每 3 个 epoch 在完整测试集上计算 MRR、MR 和 Hits@1/3/10，共 150 次，记录在 `metrics.csv` 的 `test_*` 列。第 450 个 epoch 执行验证选模并保存模型。选模读取验证 MRR，训练结束时复用同一检查点的测试指标。
+
+此配置对齐上述训练超参数，继续使用本工程的数据词表、嵌入初始化、负样本过滤和排名规则。运行结果以 `kge_central_{dataset}_pykeen_default_hparams_cuda` 命名。
+
 ## 实验验证与后续顺序
 
 使用已安装PyTorch的Python环境执行：
@@ -127,7 +141,7 @@ python -m KGE_central.run `
 - `config_snapshot.json`：实际运行配置；
 - `dataset_summary.json`：实体、关系和三元组数量；
 - `entity2id.json`与`relation2id.json`：全局编号映射；
-- `metrics.csv`：逐epoch损失、耗时和验证指标；
+- `metrics.csv`：逐epoch损失、耗时和验证指标，启用周期测试时另有测试指标；
 - `summary.json`：最佳epoch、完整验证和完整测试指标；
 - `model_best.pt`：已恢复最佳验证模型的检查点。
 

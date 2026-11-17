@@ -1,0 +1,40 @@
+# Use PyKEEN 1.11.1 TransE hyperparameters with an extended training budget.
+common_args:
+  random_seed: 42
+
+data_args:
+  # Use wn18rr to run the same recipe on WN18RR.
+  dataset: "fb15k-237"
+
+model_args:
+  model: "transe"
+  embedding_dim: 50
+  distance_norm: 1
+
+train_args:
+  # The existing sLCWA-style loop scores sampled negatives and uses Adam.
+  local_objective: "margin_ranking"
+  margin: 1.0
+  negative_sample_count: 1
+  learning_rate: 0.001
+  batch_size: 256
+  epochs: 450
+  # Evaluate only the last epoch for model selection.
+  eval_every: 450
+  # Evaluate the full test split every three epochs.
+  test_eval_every: 3
+  early_stopping_patience: 0
+  validation_max_triples: 0
+  final_validation_max_triples: 0
+  test_max_triples: 0
+  evaluation_query_batch_size: 64
+  evaluation_candidate_batch_size: 8192
+
+device_args:
+  using_gpu: true
+  require_cuda: true
+  gpu_id: 0
+
+tracking_args:
+  run_name: "kge_central_{dataset}_pykeen_default_hparams_cuda"
+  result_root: "results"
