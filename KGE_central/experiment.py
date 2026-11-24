@@ -74,10 +74,11 @@ def _checkpoint_payload(
 def run_experiment(
     config_path: Path,
     result_root_override: Optional[Path] = None,
+    dataset_override: Optional[str] = None,
 ) -> Tuple[Path, Dict[str, object]]:
-    """执行一份集中式YAML并返回结果目录和完整训练摘要。"""
+    """执行集中式YAML，支持覆盖数据集和结果根目录。"""
 
-    config = load_flat_config(config_path)
+    config = load_flat_config(config_path, dataset_override=dataset_override)
     if result_root_override is not None:
         config["result_root"] = str(
             Path(result_root_override).expanduser().resolve()

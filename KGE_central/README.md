@@ -97,6 +97,41 @@ python -m KGE_central.run --config KGE_central/configs/centralized_wn18rr_strong
 
 正式配置强制要求CUDA。本机CPU加载检查和小图训练只验证代码链路，不计入正式精度。不会自动修改训练配方或降级为CPU正式训练。
 
+## 中心化学习率扫描与 V5 对照
+
+按数据集分别扫描 `5e-5`、`1e-4`、`2e-4`、`5e-4`。四档均从头训练，复用中心化强基线的种子 42、256 维 L1 TransE、Adam、双向自对抗目标、批量 1024、256 个负例和 450 个 epoch。每 3 个 epoch 用原验证口径选检查点。训练结束后恢复最佳检查点，评估完整验证集及完整测试集。
+
+在有 CUDA 的服务器仓库根目录运行。每条命令顺序执行对应数据集的四档学习率。
+
+```bash
+python -m KGE_central.run_lr_sweep validate --dataset fb15k-237
+python -m KGE_central.run_lr_sweep validate --dataset wn18rr
+python -u -m KGE_central.run_lr_sweep run --dataset fb15k-237
+python -u -m KGE_central.run_lr_sweep run --dataset wn18rr
+```
+
+四份配置在 `KGE_central/configs/strong_transe_lr_sweep/` 下。也可以用原入口只跑单档，例如：
+
+```bash
+python -u -m KGE_central.run --dataset wn18rr --config KGE_central/configs/strong_transe_lr_sweep/lr2e-4.yaml
+```
+
+批次目录位于 `KGE_central/results/strong_transe_lr_sweep/`。每完成一档，`sweep_summary.json` 记录其结果子目录、最佳 epoch、选模验证 MRR、完整验证和完整测试指标。四档完成后，`selected` 取训练过程中最高的验证 MRR，同分取较小学习率。用该档的完整测试 MRR 和 V5 比较。单档命令生成独立结果目录。若批次中断，已经完成的原始结果和批次记录可继续查看，重新执行 `run` 会启动新批次。
+
+V5 OPEN 种子 42 的三种方法结果位于 `HFLSnF_KG_v5/results/multi_topology_dataset/open_fb15k-237_seed42/` 和 `open_wn18rr_seed42/`，每个方法的目录保存了验证选出的 `model_best.pt`。先用 V5 自带入口对要比较的模型补完整官方测试，将命令中的实验路径替换为服务器上的真实绝对路径。WN18RR 对应选择 `--dataset wn18rr`。
+
+```bash
+python -m HFLSnF_KG_v5.run_best_checkpoint_official_evaluation --dataset fb15k-237 --result-dir "<V5实验目录>" --using-gpu --require-cuda
+```
+
+随后传入同一数据集的中心化扫描摘要与 V5 官方测试摘要。可在同一个 `--v5-official-summary` 参数后给出多个文件，对比 HFLSnF、HFLnoSnF、FLnoSnF。
+
+```bash
+python -m KGE_central.run_lr_sweep compare --sweep-summary "<批次目录>/sweep_summary.json" --v5-official-summary "<V5实验目录>/full_official_evaluation/official_evaluation_summary.json"
+```
+
+`compare` 要求数据集名称、完整测试三元组数和头尾查询数对应。FB15k-237 完整测试为 20,466 条和 40,932 次查询，WN18RR 为 3,134 条和 6,268 次查询。差值为 V5 完整测试 MRR 减去中心化完整测试 MRR，正值表示该 V5 模型的测试 MRR 更高。该比较反映种子 42 下两套现有训练流程的表现。
+
 ## PyKEEN 默认训练超参数对照
 
 在仓库根目录运行：

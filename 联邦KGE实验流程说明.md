@@ -15,17 +15,14 @@
 
 ## 2. 数据分布
 
-**数据集**：
+**数据集**：[FB15k-237官方数据集](https://github.com/villmow/datasets_knowledge_embedding/blob/master/FB15k-237/original/FB15k-237.tar.xz)
 
-GitHub链接：[FB15k-237官方数据集](https://github.com/villmow/datasets_knowledge_embedding/blob/master/FB15k-237/original/FB15k-237.tar.xz)
-
-或 PyG 官方引用源：
-[train.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/train.txt)，[valid.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/valid.txt)，[test.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/test.txt)
+或 PyG 官方引用源：[train.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/train.txt)，[valid.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/valid.txt)，[test.txt](https://raw.githubusercontent.com/MichSchli/RelationPrediction/master/data/FB-Toutanova/test.txt)
 
 实体名是 Freebase 的 MID（如 `/m/027rn`），关系是层级路径串（如`/location/country/form_of_government`）
 
 | 划分      | 三元组数 |
-| --------- | -------- |
+| --------- | :------- |
 | train.txt | 272,115  |
 | valid.txt | 17,535   |
 | test.txt  | 20,466   |
@@ -58,9 +55,7 @@ $$\mathbf{E}\in\mathbb{R}^{N_e\times d},\qquad \mathbf{R}\in\mathbb{R}^{N_r\time
 
 $$f(h,r,t)=\left\|\mathbf{e}_h+\mathbf{r}_r-\mathbf{e}_t\right\|_1 \tag{2}$$
 
-距离越小，三元组越可信。为保证实体嵌入处于统一尺度，每次参数更新后对实体行做 L2 归一化：
-
-$$\mathbf{e}_i \leftarrow \frac{\mathbf{e}_i}{\|\mathbf{e}_i\|_2} \tag{3}$$
+距离越小，三元组越可信。为保证实体嵌入处于统一尺度，每次参数更新后对实体行做 L2 归一化：$$\mathbf{e}_i \leftarrow \frac{\mathbf{e}_i}{\|\mathbf{e}_i\|_2} \tag{3}$$
 
 **(3) 负采样与自对抗损失**
 
@@ -70,11 +65,17 @@ $$\mathbf{e}_i \leftarrow \frac{\mathbf{e}_i}{\|\mathbf{e}_i\|_2} \tag{3}$$
 批次 1：生成 256 个全部破坏尾实体的 → $(h_i,r_i,t'_i)、(h_i,r_i,t''_i)……$
 批次 2：又全部破坏头，如此循环。
 
+==注意，这里破坏是从实体表$\mathbf{E}$中取出其他的实体向量，而不是生成一个不存在于$\mathbf{E}$的向量==
+
+当前一个批次1024个样本，单个batch需要1024✕256 = 262,144个负样本，262,144 / 14,541 = 18.03 倍覆盖（也就是说平均每个实体要被抽到18次）
+
 记正样本距离 $d_p=f(h,r,t)$，第 $j$ 条负样本距离 $d_n^{(j)}$。将距离转化为 logit 形式：
 
 $$\ell_p=\gamma-d_p,\qquad \ell_n^{(j)}=\gamma-d_n^{(j)} \tag{4}$$
 
-其中 $\gamma=9.0$ 为边际间距。自对抗权重按负样本的困难程度（logit 越大即距离越小越困难）分配：
+其中 $\gamma=9.0$ 为边际间距。
+
+自对抗权重按负样本的困难程度（logit 越大即距离越小越困难）分配：
 
 $$w^{(j)}=\frac{\exp\!\big(\ell_n^{(j)}\cdot\tau\big)}{\displaystyle\sum_{k=1}^{N_{\text{neg}}}\exp\!\big(\ell_n^{(k)}\cdot\tau\big)} \tag{5}$$
 
@@ -144,7 +145,7 @@ $$n_{g,i}^{(r)}=\sum_{k\in\mathcal{G}_g}\mathbb{1}\!\left[c_{k,i}>0\right] \tag{
 
 > **核心思想：按"行"加权，不按"客户端"加权**
 >
-> 每个客户端训练完交上来一张完整的大表（实体嵌入表 + 关系嵌入表）。这张表是"一行一个实体/一个关系"的。
+> 每个客户端训练完交上来一张完整的大表（实体嵌入表 + 关系嵌入表）。这张表是"一行一个实体/一个关系"的。（如果是普通的FedAvg，下发参数客户端接收之后，只会更新出现过的实体和关系，对没碰过这一行的客户端照样计入权重，于是这一行会被拉回轮初全局值，这就是**稀释**）
 >
 > 普通 FedAvg 的做法是"你训练样本多就权重高"（按客户端总量加权）。但这里不行——因为客户端是按头实体划分的，大家的实体集合重叠得厉害：同一个实体"迈克尔·乔丹"在客户端 A 是头实体，在客户端 B、C 可能是尾实体，三家都训过它。所以这里换了个更精细的规则：每一行单独算权重，权重 = 这个实体（或关系）在你本地正三元组里出现了多少次。
 >

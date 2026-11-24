@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Dict, Mapping
+from typing import Dict, Mapping, Optional
 
 import yaml
 
@@ -39,8 +39,11 @@ def resolve_dataset_path(config: Mapping[str, object]) -> Path:
     return resolve_project_path(value)
 
 
-def load_flat_config(config_path: Path) -> Dict[str, object]:
-    """读取分节YAML并合并为训练器可直接访问的扁平配置。"""
+def load_flat_config(
+    config_path: Path,
+    dataset_override: Optional[str] = None,
+) -> Dict[str, object]:
+    """读取分节YAML，应用可选的数据集覆盖并校验扁平配置。"""
 
     config_path = Path(config_path).expanduser().resolve()
     with config_path.open("r", encoding="utf-8") as handle:
@@ -55,6 +58,8 @@ def load_flat_config(config_path: Path) -> Dict[str, object]:
             )
         flattened.update(section)
     flattened["config_file"] = str(config_path)
+    if dataset_override is not None:
+        flattened["dataset"] = dataset_override
     validate_config(flattened)
     flattened["dataset"] = normalize_dataset_name(flattened["dataset"])
     if flattened["dataset"] != "synthetic-kg":
