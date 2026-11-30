@@ -1,0 +1,16 @@
+entities=14505 rels=237 train=272115 test=20466
+W5 random_pairs N=4000 has_witness=0.0793  witness_size_on_hit={"n": 317, "mean": 1.82, "p50": 1, "p90": 3, "p99": 9, "max": 35}
+W1 test_derived n=400 witness_count={"n": 400, "mean": 6.47, "p50": 3, "p90": 15, "p99": 64, "max": 192} unique(|W|=1)=0.2675 empty=0.0000
+W2 deg_out(A)={"n": 400, "mean": 78.45, "p50": 35, "p90": 162, "p99": 689, "max": 1325}
+W2 deg_in(X) ={"n": 400, "mean": 839.74, "p50": 109, "p90": 3612, "p99": 6289, "max": 6289}
+W2 sum       ={"n": 400, "mean": 918.19, "p50": 268, "p90": 3613, "p99": 6321, "max": 6338}
+W2 hub_top1pct_entities_share=0.1823 (n=145)
+W3 partition 16s
+W6 rounds=150 keys=['round', 'ablation_suite', 'ablation_arm', 'source_round_index', 'source_round_number', 'scenario', 'dynamic_client_selection', 'dynamic_grouping', 'fedml_client_lifecycle', 'architecture', 'snf_enabled', 'edge_mode']
+W6 active per round mean=34.21 min=24 max=35
+W3 needed_clients={"n": 400, "mean": 11.11, "p50": 10, "p90": 21, "p99": 23, "max": 23}
+W6 eval_subset n=100
+W6 round_recoverable_frac mean=0.8730 min=0.3914 p10=0.7566
+W6 round_recoverable_any_holder mean=0.8730 min=0.3914
+W4 bytes_per_query naive=7346 optimized=5509
+W4 baseline_full_emb_table_bytes=14853120

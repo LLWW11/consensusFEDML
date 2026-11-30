@@ -1,0 +1,9 @@
+partition 15s edges=272115
+rounds=40 active_mean=34.3 min=25
+Q=300
+ROUTE recover=0.9100 msgs/round=1228 bytes/round=267393
+BROADCAST recover=0.9100 msgs/round=10340 bytes/round=267393
+ALL_ACTIVE recover=1.0000
+PER_QUERY msgs mean=4.08 p50=4 p90=7 max=13 | bytes mean=948 p90=1932
+CENTRAL msgs=1 bytes=0(source=cloud-held graph)
+NEGATIVE_PROOF msgs mean=2.07 bytes mean=207

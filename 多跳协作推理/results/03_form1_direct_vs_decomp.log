@@ -1,0 +1,18 @@
+LP_1HOP_corrected n=400 {"1": 0.175, "3": 0.275, "10": 0.4375, "50": 0.68}
+Q n=400
+ans_size p50=28 p90=356 mean=105.4  wellposed(|S|<=1)=0.1902 (|S|<=5)=0.3136
+--- budget-matched (k1 x k2 = B) ---
+B=9    (k1=3,k2=3) direct: gold=0.4925 recall=0.3951 | decomp: gold=0.4100 recall=0.3493
+B=100  (k1=10,k2=10) direct: gold=0.8400 recall=0.7206 | decomp: gold=0.7325 recall=0.5939
+B=90   (k1=3,k2=30) direct: gold=0.8250 recall=0.7061 | decomp: gold=0.7550 recall=0.6338
+B=300  (k1=10,k2=30) direct: gold=0.9400 recall=0.8524 | decomp: gold=0.8375 recall=0.7274
+B=50   (k1=1,k2=50) direct: gold=0.7400 recall=0.6184 | decomp: gold=0.7475 recall=0.6310
+B=250  (k1=5,k2=50) direct: gold=0.9225 recall=0.8347 | decomp: gold=0.8250 recall=0.7333
+B=500  (k1=10,k2=50) direct: gold=0.9700 recall=0.9009 | decomp: gold=0.8775 recall=0.7886
+--- well-posed subset |S|<=5 ---
+  n=122 k1=1 k2=10 direct_gold=0.9508 decomp_gold=0.9754
+  n=122 k1=3 k2=3 direct_gold=0.9508 decomp_gold=0.9262
+  n=122 k1=10 k2=10 direct_gold=0.9918 decomp_gold=0.9836
+  n=122 k1=10 k2=30 direct_gold=1.0000 decomp_gold=0.9918
+--- federated losslessness ---
+single-copy partition: global_top10 subset_of union_local_top10 in 100/100 queries (bad=0)

@@ -1,0 +1,6 @@
+wn18rr entities=40943 rels=11 train=86835 test=3134
+deg_out={"n": 39610, "mean": 2.19, "p50": 2, "p90": 4, "max": 462}
+deg_in ={"n": 31881, "mean": 2.72, "p50": 1, "p90": 5, "max": 476}
+2hop_witness n_hit=1000/1000=1.0000 size={"n": 1000, "mean": 2.63, "p50": 1, "p90": 3, "max": 143} unique=0.7640
+random_pair has_witness=0.0000
+form1_paths_available=300/3134  ans_set={"n": 300, "mean": 4.36, "p50": 2, "p90": 7, "max": 365}  unique=0.3067

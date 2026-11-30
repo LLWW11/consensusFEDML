@@ -1,0 +1,10 @@
+partition 15s holder_triples=272115
+X1 triple_holder_count mean=1.00 p50=1 p90=1 max=1  (1 holder=1.0000)
+X2 budget_mid=5    witness_recall=0.8814 fully_answered=0.7700
+X2 budget_mid=10   witness_recall=0.9624 fully_answered=0.9067
+X2 budget_mid=20   witness_recall=0.9920 fully_answered=0.9833
+X2 budget_mid=50   witness_recall=0.9996 fully_answered=0.9967
+X2 budget_mid=100  witness_recall=1.0000 fully_answered=1.0000
+X3 negative_proof out_edges={"p50": 14, "p90": 34, "mean": 17.7} in_edges={"p50": 10, "p90": 31, "mean": 14.1}
+X3 blob_filter_bytes=71 (A 侧发邻居ID集合)
+X4 edge_groups=6 sizes=[4, 5, 5, 6, 7, 8]

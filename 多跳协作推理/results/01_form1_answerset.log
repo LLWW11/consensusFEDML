@@ -1,0 +1,24 @@
+n_query 600 / 20466 test = 0.0293
+V1 ans_size mean=109.9 p10=1 p50=28 p90=356 max=2034  (0s)
+V1 le_1: 105/584 = 0.1798
+V1 le_2: 133/584 = 0.2277
+V1 le_5: 174/584 = 0.2979
+V1 le_10: 212/584 = 0.3630
+V1 le_20: 264/584 = 0.4521
+V1 le_50: 353/584 = 0.6045
+V1 le_100: 442/584 = 0.7568
+V3 BUD=1    recall_all=0.1959 goldhit=0.2317 n=600
+V3 BUD=3    recall_all=0.2721 goldhit=0.3250 n=600
+V3 BUD=10   recall_all=0.3956 goldhit=0.4900 n=600
+V3 BUD=30   recall_all=0.5337 goldhit=0.6633 n=600
+V3 BUD=100  recall_all=0.7177 goldhit=0.8400 n=600
+V3 BUD=300  recall_all=0.8474 goldhit=0.9350 n=600
+V2 |S|<=1   BUD=10  n=105  direct_gold=0.9619 decomp_gold=0.9810
+V2 |S|<=1   BUD=50  n=105  direct_gold=0.9905 decomp_gold=0.9810
+V2 |S|<=5   BUD=10  n=174  direct_gold=0.9368 decomp_gold=0.9655
+V2 |S|<=5   BUD=50  n=174  direct_gold=0.9828 decomp_gold=0.9828
+V2 |S|<=10  BUD=10  n=212  direct_gold=0.9104 decomp_gold=0.9387
+V2 |S|<=10  BUD=50  n=212  direct_gold=0.9670 decomp_gold=0.9670
+V4 partition 15s clients=37 avg_rows=2193 bytes_full_table=14889984
+V4 K=10  local_topk_coverage=1.0000  up_bytes=37*10*8=2960
+V4 K=50  local_topk_coverage=1.0000  up_bytes=37*50*8=14800
