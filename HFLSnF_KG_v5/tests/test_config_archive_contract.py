@@ -236,7 +236,7 @@ class ConfigArchiveContractTest(unittest.TestCase):
             "open_two_dataset_lr_refine": 18,
             "open_wn18rr_dim_neg_seed42_200round": 12,
             "open_wn18rr_lr_sweep": 9,
-            "strict_filter_metro_fb15k237_seed42": 1,
+            "strict_filter_metro_fb15k237_seed42": 3,
         }
         for name, count in additions.items():
             self.assertEqual(len(tuple((CONFIG_DIR / name).glob("*.yaml"))), count, name)
