@@ -11,7 +11,10 @@ import yaml
 
 from .core.randomness import seed_everything
 from .core.topology import MatlabTopologyProvider
-from .experiment import build_federated_data, build_transe, load_configured_dataset
+from .experiment import (
+    build_federated_data, build_transe, load_configured_dataset,
+    uses_strict_truth_filtering,
+)
 from .selection import PACKAGE_DIR, apply_experiment_selection, package_path
 
 
@@ -117,8 +120,16 @@ def validate_configurations(paths, group_by_learning_rate=False):
         if args.run_name in identities:
             raise ValueError("同一批次的run_name必须唯一")
         identities.add(args.run_name)
-        data_hashes = {split: file_sha256(package_path(args.data_dir) / (split + ".txt")) for split in ("train", "valid", "test")}
-        cache_key = (args.dataset, tuple(data_hashes.values()), int(args.client_num_in_total), int(args.random_seed), args.partition_strategy, args.partition_domain_extractor, float(args.partition_load_tolerance), int(args.partition_search_restarts))
+        strict = uses_strict_truth_filtering(args)
+        splits = ("train", "valid") if strict else ("train", "valid", "test")
+        data_hashes = {split: file_sha256(package_path(args.data_dir) / (split + ".txt")) for split in splits}
+        if strict:
+            # 预检遵守训练阶段的数据可见范围，并绑定冻结编号。
+            mapping_file = getattr(args, "frozen_id_mapping_file", None)
+            if not mapping_file:
+                raise ValueError("strict_splits 需要配置 frozen_id_mapping_file")
+            data_hashes["id_mapping"] = file_sha256(package_path(mapping_file))
+        cache_key = (args.dataset, strict, tuple(data_hashes.values()), int(args.client_num_in_total), int(args.random_seed), args.partition_strategy, args.partition_domain_extractor, float(args.partition_load_tolerance), int(args.partition_search_restarts))
         if cache_key not in partition_cache:
             print("复算{}：{}客户端，种子{}，图语义{}次重启".format(args.dataset, args.client_num_in_total, args.random_seed, args.partition_search_restarts), flush=True)
             dataset = load_configured_dataset(args)

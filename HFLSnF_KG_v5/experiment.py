@@ -6,7 +6,9 @@ from typing import Dict
 
 import torch
 
-from .tasks.kge.data import load_dataset
+from .core.device import as_bool
+from .selection import package_path
+from .tasks.kge.data import load_dataset, load_fb15k237_for_training, normalize_dataset_name
 from .tasks.kge.graph_semantic_partition import resolve_domain_extractor
 
 from .tasks.kge import (
@@ -27,10 +29,33 @@ from .tasks.kge import (
 )
 
 
+def uses_strict_truth_filtering(args) -> bool:
+    """解析过滤协议，未指定时沿用历史全量真值过滤。"""
+    protocol = getattr(args, "truth_filter_protocol", "legacy_all_true")
+    if protocol not in ("legacy_all_true", "strict_splits"):
+        raise ValueError("truth_filter_protocol 必须为 legacy_all_true 或 strict_splits")
+    return protocol == "strict_splits"
+
+
 def load_configured_dataset(args):
     """加载所选真实或合成图谱，未指定路径时使用本项目数据目录。"""
 
-    return load_dataset(getattr(args, "dataset", ""), getattr(args, "data_dir", None))
+    name = getattr(args, "dataset", "")
+    directory = getattr(args, "data_dir", None)
+    if not uses_strict_truth_filtering(args):
+        return load_dataset(name, directory)
+    if normalize_dataset_name(name) != "fb15k-237":
+        raise ValueError("strict_splits 当前仅支持 FB15k-237")
+    if as_bool(getattr(args, "evaluate_test_after_training", True)):
+        raise ValueError(
+            "strict_splits 要求 evaluate_test_after_training=false，请独立执行完整测试"
+        )
+    mapping_file = getattr(args, "frozen_id_mapping_file", None)
+    if not mapping_file:
+        raise ValueError("strict_splits 需要配置 frozen_id_mapping_file")
+    return load_fb15k237_for_training(
+        package_path(directory or "data/FB15k-237"), package_path(mapping_file),
+    )
 
 
 def build_transe(

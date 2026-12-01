@@ -3,3 +3,4 @@ __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
+!/configs/strict_filter_metro_fb15k237_seed42/id_mapping.json

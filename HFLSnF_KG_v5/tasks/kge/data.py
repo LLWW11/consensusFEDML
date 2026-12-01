@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import torch
 
@@ -24,6 +25,7 @@ class KnowledgeGraphDataset:
     entity_to_id: Dict[str, int]
     relation_to_id: Dict[str, int]
     all_true_triples: Set[IdTriple]
+    train_true_triples: Optional[Set[IdTriple]] = None
 
     def __post_init__(self) -> None:
         """校验三元组张量形状、编号范围和训练集非空约束。"""
@@ -77,10 +79,16 @@ class KnowledgeGraphDataset:
 
         return len(self.relation_to_id)
 
+    def training_filter_triples(self) -> Set[IdTriple]:
+        """返回训练负采样过滤事实，默认使用历史全量事实集合。"""
+        if self.train_true_triples is None:
+            return self.all_true_triples
+        return self.train_true_triples
+
     def summary(self) -> Dict[str, object]:
         """返回适合写入JSON的数据集摘要。"""
 
-        return {
+        summary = {
             "dataset": self.dataset_name,
             "entity_count": self.num_entities,
             "relation_count": self.num_relations,
@@ -89,6 +97,14 @@ class KnowledgeGraphDataset:
             "test_triple_count": int(self.test_triples.shape[0]),
             "all_true_triple_count": len(self.all_true_triples),
         }
+        if self.train_true_triples is not None:
+            summary.update({
+                "training_negative_filter_splits": ["train"],
+                "training_negative_filter_triple_count": len(self.train_true_triples),
+                "validation_ranking_filter_splits": ["train", "valid"],
+                "test_split_loaded": False,
+            })
+        return summary
 
 
 def _read_text_triples(path: Path) -> List[TextTriple]:
@@ -201,6 +217,52 @@ def load_fb15k237(data_dir: Path) -> KnowledgeGraphDataset:
     test_triples = _read_text_triples(data_dir / "test.txt")
     return build_knowledge_graph_dataset(
         "fb15k-237", train_triples, valid_triples, test_triples
+    )
+
+
+def load_fb15k237_for_training(
+    data_dir: Path, id_mapping_file: Path,
+) -> KnowledgeGraphDataset:
+    """用冻结的实体关系编号加载训练和验证事实。"""
+    with id_mapping_file.open("r", encoding="utf-8") as handle:
+        mapping = json.load(handle)
+    for key in ("entity_to_id", "relation_to_id"):
+        index = mapping.get(key) if isinstance(mapping, dict) else None
+        if (not isinstance(index, dict)
+                or any(type(value) is not int for value in index.values())
+                or set(index.values()) != set(range(len(index)))):
+            raise ValueError(
+                "{} 中的 {} 必须提供连续且唯一的整数编号".format(id_mapping_file, key)
+            )
+    entities, relations = mapping["entity_to_id"], mapping["relation_to_id"]
+
+    def encode(split: str) -> List[IdTriple]:
+        """读取指定划分并用冻结编号编码，遇到未知名称时终止。"""
+        path = data_dir / (split + ".txt")
+        try:
+            return [
+                (entities[head], relations[relation], entities[tail])
+                for head, relation, tail in _read_text_triples(path)
+            ]
+        except KeyError as error:
+            raise ValueError(
+                "{} 包含冻结编号表中缺失的名称 {}".format(path, error)
+            ) from error
+
+    train, valid = encode("train"), encode("valid")
+    train_set, valid_set = set(train), set(valid)
+    if train_set & valid_set:
+        raise ValueError("训练集与验证集包含重复三元组")
+    # 全候选实体来自冻结词表，训练阶段仅加载训练与验证事实。
+    return KnowledgeGraphDataset(
+        dataset_name="fb15k-237",
+        train_triples=torch.tensor(train, dtype=torch.long),
+        valid_triples=torch.tensor(valid, dtype=torch.long),
+        test_triples=torch.empty((0, 3), dtype=torch.long),
+        entity_to_id=entities,
+        relation_to_id=relations,
+        all_true_triples=train_set | valid_set,
+        train_true_triples=train_set,
     )
 
 
