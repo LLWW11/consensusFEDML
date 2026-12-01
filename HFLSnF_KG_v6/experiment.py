@@ -1,6 +1,6 @@
 """解析第六版实验配置并校验数据、分区和原始调度。"""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -16,8 +16,21 @@ from .tasks.kge.graph_semantic_partition import partition_train_triples_by_seman
 
 
 PACKAGE_DIR = Path(__file__).absolute().parent
-CONFIG_DIR = PACKAGE_DIR / "configs" / "rotate_hflsnf_seed42_150round"
+BASELINE_SUITE = "dim128_neg256"
+RESUMABLE_SUITE = "dim256_neg256"
 CASE_NAMES = ("metro-fb15k237", "open-wn18rr")
+SUITE_CASES = {
+    BASELINE_SUITE: CASE_NAMES,
+    RESUMABLE_SUITE: tuple(
+        "{}-{}".format(name, method)
+        for name in CASE_NAMES
+        for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
+}
+SUITE_CONFIGS = {
+    BASELINE_SUITE: PACKAGE_DIR / "configs" / "rotate_hflsnf_seed42_150round",
+    RESUMABLE_SUITE: PACKAGE_DIR / "configs" / "rotate_dim256_neg256_seed42_150round",
+}
 TRAIN_FILTER = "train"
 VALIDATION_FILTER = "train+valid"
 TEST_FILTER = "train+valid+test"
@@ -25,7 +38,7 @@ TEST_FILTER = "train+valid+test"
 
 @dataclass(frozen=True)
 class TrainingConfig:
-    """存放两组正式实验共享的模型和训练配方。"""
+    """存放同一批实验共享的模型和训练配方。"""
 
     seed: int
     rounds: int
@@ -61,6 +74,15 @@ class CaseConfig:
     domain_extractor: str
     partition_hash: str
     schedule_hash: str
+    architecture: str = "hfl"
+    snf_enabled: bool = True
+
+    @property
+    def method(self) -> str:
+        """返回该分组与存储转发选项对应的实验方法名。"""
+        if self.architecture == "fl":
+            return "FLnoSnF"
+        return "HFLSnF" if self.snf_enabled else "HFLnoSnF"
 
 
 @dataclass(frozen=True)
@@ -78,6 +100,7 @@ class PreparedExperiment:
         """输出足以辨认输入和实验口径的预检摘要。"""
         return {
             "case": self.case.name,
+            "method": self.case.method,
             "dataset": self.federated_data.dataset.summary(),
             "data_manifest_sha256": file_sha256(PACKAGE_DIR / self.case.data_directory / "input_manifest.json"),
             "partition_hash": self.federated_data.partition_hash,
@@ -91,18 +114,23 @@ class PreparedExperiment:
             "test_truth_filter": TEST_FILTER,
         }
 
+    def binding(self) -> dict:
+        """返回批次清单与续训检查点共享的配置及数据合同。"""
+        return {"case": asdict(self.case), "training": asdict(self.training), "audit": self.audit()}
+
 
 def load_case(name: str) -> CaseConfig:
-    """读取一个已发布的实验场景。"""
-    if name not in CASE_NAMES:
-        raise ValueError("未知的实验场景：{}".format(name))
-    path = CONFIG_DIR / (name + ".yaml")
-    return CaseConfig(name=name, **yaml.safe_load(path.read_text(encoding="utf-8")))
+    """根据唯一场景名读取对应配置，包括旧批次和六组新实验。"""
+    for suite, names in SUITE_CASES.items():
+        if name in names:
+            path = SUITE_CONFIGS[suite] / (name + ".yaml")
+            return CaseConfig(name=name, **yaml.safe_load(path.read_text(encoding="utf-8")))
+    raise ValueError("未知的实验场景：{}".format(name))
 
 
-def load_recipe() -> TrainingConfig:
-    """加载正式训练配方。"""
-    path = CONFIG_DIR / "training.yaml"
+def load_recipe(suite: str = BASELINE_SUITE) -> TrainingConfig:
+    """加载指定批次共享的正式训练配方。"""
+    path = SUITE_CONFIGS[suite] / "training.yaml"
     return TrainingConfig(**yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
@@ -144,18 +172,21 @@ def audit_schedule(topologies: Tuple[RoundTopology, ...], partitions) -> dict:
     }
 
 
-def prepare_case(case: CaseConfig, training: TrainingConfig) -> PreparedExperiment:
-    """以 V5 的划分算法和 MAT 解析器重算两项冻结指纹。"""
-    dataset = load_frozen_dataset(case.dataset, PACKAGE_DIR / case.data_directory)
+def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnowledgeGraphData = None) -> PreparedExperiment:
+    """以 V5 的划分和 MAT 解析器校验每组实验的两项冻结指纹。"""
     path = PACKAGE_DIR / case.topology_file
     if file_sha256(path) != case.topology_sha256:
         raise ValueError("MAT 调度文件与冻结内容哈希不一致：{}".format(path))
+    if case.architecture == "fl" and (case.snf_enabled or case.edge_slots != 0):
+        raise ValueError("FLnoSnF 配置必须关闭存储转发，物理边缘槽位为零")
     provider = MatlabTopologyProvider(
-        path, "hfl", True, "fixed", training.topology_util, case.client_count, "strict",
+        path, case.architecture, case.snf_enabled, "fixed",
+        training.topology_util, case.client_count, "strict",
     )
     metadata = provider.describe()
+    group_capacity = 1 if case.architecture == "fl" else case.edge_slots
     if (str(metadata["TopoOption"]).lower() != case.network
-            or metadata["group_capacity"] != case.edge_slots):
+            or metadata["group_capacity"] != group_capacity):
         raise ValueError("MAT 的拓扑名称或边缘槽位与配置不一致")
     if case.network == "open" and (
         metadata.get("schedule_provenance") != case.topology_provenance
@@ -164,10 +195,14 @@ def prepare_case(case: CaseConfig, training: TrainingConfig) -> PreparedExperime
         raise ValueError("OPEN 调度的重建来源标记与配置不一致")
     metadata["schedule_provenance"] = case.topology_provenance
     topologies = tuple(provider.get_round(index) for index in range(training.rounds))
-    data = partition_train_triples_by_semantic_domain_graph_local(
-        dataset, case.client_count, training.seed, training.partition_load_tolerance,
-        training.partition_search_restarts, case.domain_extractor,
-    )
+    if data is None:
+        dataset = load_frozen_dataset(case.dataset, PACKAGE_DIR / case.data_directory)
+        data = partition_train_triples_by_semantic_domain_graph_local(
+            dataset, case.client_count, training.seed, training.partition_load_tolerance,
+            training.partition_search_restarts, case.domain_extractor,
+        )
+    if data.dataset.dataset_name != case.dataset or data.client_count != case.client_count:
+        raise ValueError("场景和客户端分区的数据集或规模不一致")
     schedule = audit_schedule(topologies, data.partitions)
     if data.partition_hash != case.partition_hash or schedule["schedule_hash"] != case.schedule_hash:
         raise ValueError(
@@ -176,3 +211,14 @@ def prepare_case(case: CaseConfig, training: TrainingConfig) -> PreparedExperime
             )
         )
     return PreparedExperiment(case, training, data, topologies, schedule, metadata)
+
+
+def prepare_cases(names: Tuple[str, ...], training: TrainingConfig):
+    """逐组校验冻结调度，同一数据集的三个拓扑共享一次分区复算。"""
+    partitions = {}
+    for name in names:
+        case = load_case(name)
+        key = (case.dataset, case.data_directory, case.client_count, case.domain_extractor, case.partition_hash)
+        prepared = prepare_case(case, training, partitions.get(key))
+        partitions[key] = prepared.federated_data
+        yield prepared

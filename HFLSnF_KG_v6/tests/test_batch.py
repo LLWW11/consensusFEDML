@@ -1,0 +1,148 @@
+"""使用小图核验六组配置、平层聚合及批次断点恢复。"""
+
+import csv
+from dataclasses import replace
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import torch
+
+from HFLSnF_KG_v6.batch import load_batch_manifest, lock_batch, run_batch
+from HFLSnF_KG_v6.core.result_writer import ExperimentResultWriter
+from HFLSnF_KG_v6.core.topology import RoundTopology
+from HFLSnF_KG_v6.experiment import (
+    RESUMABLE_SUITE, SUITE_CASES, PreparedExperiment, audit_schedule, load_case, load_recipe,
+)
+from HFLSnF_KG_v6.run_rotate import main
+from HFLSnF_KG_v6.tasks.kge.data import load_frozen_dataset
+from HFLSnF_KG_v6.tasks.kge.graph_semantic_partition import partition_train_triples_by_semantic_domain_graph_local
+from HFLSnF_KG_v6.tests.test_rotate import write_test_data
+from HFLSnF_KG_v6.training import train_client
+
+
+def read_metrics(path: Path) -> list:
+    """读取持续写入和恢复重建共用的逐轮指标。"""
+    with path.open(encoding="utf-8-sig", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+class RotateBatchTests(unittest.TestCase):
+    """覆盖不同聚合路径及中断点的批次状态。"""
+
+    def test_dim256_suite_matrix(self):
+        """核对新批次只改模型维度，同时为每个数据集提供三种拓扑。"""
+        new_recipe = load_recipe(RESUMABLE_SUITE)
+        self.assertEqual(new_recipe, replace(load_recipe(), embedding_dim=256))
+        cases = [load_case(name) for name in SUITE_CASES[RESUMABLE_SUITE]]
+        self.assertEqual([case.method for case in cases], ["HFLSnF", "HFLnoSnF", "FLnoSnF"] * 2)
+        self.assertEqual([case.edge_slots for case in cases], [6, 6, 0, 4, 4, 0])
+        self.assertEqual(len({case.schedule_hash for case in cases}), 6)
+        for group in (cases[:3], cases[3:]):
+            self.assertEqual(len({case.partition_hash for case in group}), 1)
+
+    def test_entry_dispatches_all_six_cases(self):
+        """统一训练入口在未指定单组时按固定顺序交付全部六个场景。"""
+        with patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=torch.device("cpu")), \
+                patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=[]) as prepare, \
+                patch("HFLSnF_KG_v6.run_rotate.run_batch") as launch:
+            main(["train", "--suite", RESUMABLE_SUITE])
+            prepare.assert_called_once_with(SUITE_CASES[RESUMABLE_SUITE], load_recipe(RESUMABLE_SUITE))
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args[0][0].parent.name, RESUMABLE_SUITE)
+            self.assertFalse(launch.call_args[1]["resume"])
+
+    def test_resume_through_entry_replays_records_and_preserves_model(self):
+        """中断于已提交轮的日志写入前，恢复时跳过完成组并从下一轮继续。"""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            held_out = write_test_data(root)
+            dataset = load_frozen_dataset("test-graph", root)
+            recipe = replace(load_recipe(RESUMABLE_SUITE), rounds=3, embedding_dim=3, local_epochs=1,
+                             batch_size=3, negative_sample_count=8, gradient_query_chunk=2,
+                             query_batch_size=1, candidate_batch_size=3)
+            parts = partition_train_triples_by_semantic_domain_graph_local(
+                dataset, 2, recipe.seed, search_restarts=2, domain_extractor="relation_name",
+            )
+            hfl = replace(load_case("metro-fb15k237-hflsnf"), data_directory=str(root), dataset="test-graph")
+            fl = replace(load_case("metro-fb15k237-flnosnf"), data_directory=str(root), dataset="test-graph")
+            hfl_rounds = tuple(RoundTopology.from_groups({0: (0,), 1: (1,)}, index) for index in range(3))
+            fl_rounds = tuple(RoundTopology.from_groups({0: (0, 1)}, index, {}) for index in range(3))
+            prepared = [
+                PreparedExperiment(case, recipe, parts, rounds, audit_schedule(rounds, parts.partitions), {})
+                for case, rounds in ((hfl, hfl_rounds), (fl, fl_rounds))
+            ]
+            destination = root / "interrupted"
+            reference = root / "uninterrupted"
+            device = torch.device("cpu")
+            names = [hfl.name, fl.name]
+            original_write = ExperimentResultWriter.write_metrics
+
+            def interrupt_metrics(writer, row):
+                """模拟本轮检查点提交后、逐轮日志写入前的进程中断。"""
+                if writer.result_dir.name == fl.name and row["round"] == 1:
+                    raise KeyboardInterrupt
+                return original_write(writer, row)
+
+            with patch.object(ExperimentResultWriter, "write_metrics", interrupt_metrics):
+                with self.assertRaises(KeyboardInterrupt):
+                    run_batch(destination, prepared, device)
+            manifest = load_batch_manifest(destination)
+            self.assertEqual(manifest["cases"], names)
+            self.assertTrue((destination / hfl.name / "summary.json").is_file())
+            self.assertTrue((destination / fl.name / "model_latest.pt").is_file())
+            self.assertFalse((destination / fl.name / "metrics.csv").exists())
+            self.assertFalse((destination / fl.name / "summary.json").exists())
+            modified = [replace(prepared[0], training=replace(recipe, learning_rate=1e-4)), prepared[1]]
+            with self.assertRaisesRegex(ValueError, "原清单不一致"):
+                run_batch(destination, modified, device, resume=True)
+
+            with patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=device), \
+                    patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=prepared) as prepare, \
+                    patch("HFLSnF_KG_v6.training.train_client", wraps=train_client) as client:
+                main(["train", "--resume", str(destination)])
+                prepare.assert_called_once_with(tuple(names), load_recipe(RESUMABLE_SUITE))
+                self.assertEqual([call[0][-2] for call in client.call_args_list], [1, 1, 2, 2])
+
+            run_batch(reference, prepared, device)
+            for filename in ("model_latest.pt", "model_best.pt"):
+                left = torch.load(str(destination / fl.name / filename), weights_only=True)
+                right = torch.load(str(reference / fl.name / filename), weights_only=True)
+                for key in left.keys() - {"schema_version", "metadata_json"}:
+                    for name in left[key]:
+                        torch.testing.assert_close(left[key][name], right[key][name], atol=0, rtol=0)
+            rows = read_metrics(destination / fl.name / "metrics.csv")
+            straight = read_metrics(reference / fl.name / "metrics.csv")
+            self.assertEqual([row["round"] for row in rows], ["1", "2", "3"])
+            self.assertEqual([row["edge_group_count"] for row in rows], ["0", "0", "0"])
+            self.assertEqual([row["val_mrr"] for row in rows], [row["val_mrr"] for row in straight])
+            schedule_path = destination / fl.name / "dynamic_topology_schedule.jsonl"
+            schedule = [json.loads(line) for line in schedule_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([item["round"] for item in schedule], [1, 2, 3])
+            self.assertTrue(all(item["edge_node_ids"] == {} for item in schedule))
+
+            (root / "test.txt").write_bytes(held_out)
+            with patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=device), \
+                    patch("HFLSnF_KG_v6.run_rotate.load_case", side_effect={case.name: case for case in (hfl, fl)}.__getitem__):
+                main(["evaluate", "--batch-dir", str(destination)])
+            for name in names:
+                path = destination / name / "full_official_evaluation" / "official_evaluation_summary.json"
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["official_test_query_count"], 4)
+
+    def test_batch_lock_releases_when_context_exits(self):
+        """拒绝并发写入同一目录，退出后允许重新获取。"""
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            with lock_batch(path):
+                with self.assertRaisesRegex(RuntimeError, "另一进程"):
+                    with lock_batch(path):
+                        self.fail("同一批次出现了两个写入者")
+            with lock_batch(path):
+                self.assertTrue((path / ".batch.lock").is_file())
+
+
+if __name__ == "__main__":
+    torch.set_num_threads(2)
+    unittest.main()
