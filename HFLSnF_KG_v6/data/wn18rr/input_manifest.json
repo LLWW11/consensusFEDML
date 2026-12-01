@@ -1,0 +1,16 @@
+{
+  "dataset": "wn18rr",
+  "entity_count": 40943,
+  "relation_count": 11,
+  "triple_counts": {
+    "train": 86835,
+    "valid": 3034,
+    "test": 3134
+  },
+  "files_sha256": {
+    "id_mapping.json": "1fbd33fbf9cddcd32d3e86d4ea2b31fd13b7855175abe19a65be3ad727ae45bd",
+    "train.txt": "038612e783c215ee5f3ca9fbfca27b8d0739be1028fe4ee7c174aecf0b83d5df",
+    "valid.txt": "453ce7202afa58094a04d2b1560ee2b02660f1c260b32ce6651c8ccedd1028ab",
+    "test.txt": "0383bceaaa1096cf3c03ec021ed0048068e2355dbfc0239b292cefdac821cec5"
+  }
+}

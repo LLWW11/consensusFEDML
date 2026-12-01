@@ -1,0 +1,176 @@
+{
+  "source_sha256": "28baa5decb92c26ee0929f016cb6d515c1de7a4af66f9dade146a92fcd65069c",
+  "output_sha256": "f77cb17437d17c1bee2f441fad02fe85bdc49b20dc52921c7458ccf14828e3d5",
+  "checks": [
+    {
+      "util": 0.1,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.2,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.3,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.4,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.5,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.6,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.7,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.8,
+      "architecture": "hfl",
+      "snf": true,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.1,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.2,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.3,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.4,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.5,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.6,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.7,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.8,
+      "architecture": "hfl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.1,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.2,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.3,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.4,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.5,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.6,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.7,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    },
+    {
+      "util": 0.8,
+      "architecture": "fl",
+      "snf": false,
+      "covered_first150": 18,
+      "rounds": 1000
+    }
+  ],
+  "schedule_provenance": "synthetic_reconstruction_from_varctrl_counts",
+  "physical_feasibility_validated": false
+}

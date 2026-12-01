@@ -1,0 +1,16 @@
+{
+  "dataset": "fb15k-237",
+  "entity_count": 14541,
+  "relation_count": 237,
+  "triple_counts": {
+    "train": 272115,
+    "valid": 17535,
+    "test": 20466
+  },
+  "files_sha256": {
+    "id_mapping.json": "2d9a9cc7e93b414d0898d08c53917afc22d16ae49a9073363cfcbbabcbf488be",
+    "train.txt": "61099230e4439f90885ca9767739e31e8e32f54736fa1c35952b27997bc7c08a",
+    "valid.txt": "749cbe9d923bac7b9354da5614ecfed2e0220256d442c3e04a6b303db1f273d9",
+    "test.txt": "e2e35e8e6113de220140b6f44dc71a5207b0fc6872d575e874aefe13259b655b"
+  }
+}
