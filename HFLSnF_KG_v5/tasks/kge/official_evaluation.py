@@ -12,6 +12,7 @@ import torch
 
 from .data import KnowledgeGraphDataset
 from .directional import run_directional_diagnostic
+from .domain_metrics import domain_metrics, relation_domain_lookup
 
 
 def _load_json_object(path: Path) -> Dict[str, object]:
@@ -145,11 +146,42 @@ def _load_reusable_directional_summary(
     return summary
 
 
+def build_domain_metric_block(
+    dataset: KnowledgeGraphDataset,
+    output_dir: Path,
+) -> Optional[Dict[str, object]]:
+    """从已落盘的逐查询排名生成按语义域分解块，文件缺失时返回None。"""
+
+    rank_path = Path(output_dir).expanduser().resolve() / "query_ranks.csv"
+    if not rank_path.is_file():
+        return None
+    from .domain_metrics import load_query_rank_records
+
+    records = load_query_rank_records(rank_path)
+    relation_to_domain = relation_domain_lookup(dataset)
+    rows = domain_metrics(records, relation_to_domain)
+    total_queries = float(sum(int(row["query_count"]) for row in rows))
+    weighted_mrr = (
+        sum(float(row["mrr"]) * int(row["query_count"]) for row in rows)
+        / total_queries
+        if total_queries > 0
+        else float("nan")
+    )
+    return {
+        "definition": "freebase_relation_domain（与graph_semantic_partition同口径）",
+        "domain_count": int(len(rows)),
+        "query_count": int(total_queries),
+        "weighted_mrr_from_domains": weighted_mrr,
+        "domains": rows,
+    }
+
+
 def build_official_evaluation_contract(
     training_summary: Mapping[str, object],
     directional_summary: Mapping[str, object],
     result_dir: Path,
     output_dir: Path,
+    domain_block: Optional[Mapping[str, object]] = None,
 ) -> Dict[str, object]:
     """合并训练与方向摘要，并严格确认使用完整官方测试集。"""
 
@@ -218,6 +250,9 @@ def build_official_evaluation_contract(
             else float("nan")
         ),
         "full_official_test": True,
+        "per_domain_metrics": (
+            dict(domain_block) if domain_block is not None else None
+        ),
     }
 
 
@@ -324,11 +359,13 @@ def run_best_checkpoint_official_evaluation(
                 output_dir / "directional_summary.json"
             )
         )
+    domain_block = build_domain_metric_block(dataset, output_dir)
     contract = build_official_evaluation_contract(
         training_summary,
         directional_summary,
         result_dir,
         output_dir,
+        domain_block=domain_block,
     )
     write_official_evaluation_report(contract, output_dir)
     return contract

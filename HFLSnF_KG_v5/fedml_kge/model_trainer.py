@@ -36,11 +36,12 @@ class FedMLTransEModelTrainer(ClientTrainer):
 
         super().__init__(model, args)
         self.dataset = dataset
+        self._training_true_triples = dataset.training_filter_triples()
         self.last_train_metrics: Dict[str, object] = {}
         self._device_negative_sampler = (
             VectorizedFilteredNegativeSampler(
                 dataset.num_entities,
-                dataset.all_true_triples,
+                self._training_true_triples,
                 seed=int(getattr(args, "random_seed", 0)) + 313,
                 num_relations=dataset.num_relations,
             )
@@ -248,7 +249,7 @@ class FedMLTransEModelTrainer(ClientTrainer):
         else:
             negative_sampler = LegacyFilteredNegativeSampler(
                 self.dataset.num_entities,
-                self.dataset.all_true_triples,
+                self._training_true_triples,
                 client_seed + 313,
             )
         self.model.to(device)
