@@ -1,0 +1,15 @@
+# Draw a nested uniform sample from the frozen WN18RR client pool.
+dataset: wn18rr
+data_directory: data/wn18rr
+network: open
+topology_file: null
+topology_sha256: null
+topology_provenance: synthetic_nested_random_uniform
+client_count: 18
+edge_slots: 0
+domain_extractor: relation_name
+partition_hash: 8c519d5a074e0c64a5c738968d9e576ce8b6b1f6343b2a2cb406fc1ade08569c
+schedule_hash: d85b8e4ffa5712cb0ec8ae6db708ad50e1edc4c451dc2e46ffe7e0ed316dfd13
+architecture: fl
+snf_enabled: false
+random_participant_count: 15

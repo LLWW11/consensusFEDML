@@ -36,6 +36,28 @@ python -u -m HFLSnF_KG_v6.run_rotate train --resume "<批次目录>"
 python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
 ```
 
+## OPEN 与 WN18RR 的两批对照
+
+| 批次参数 | 配置目录 | 场景 |
+| --- | --- | --- |
+| `open_local_epoch1` | `configs/rotate_open_local_epoch1_seed42_150round/` | HFLSnF、HFLnoSnF、FLnoSnF。沿用三种原有 OPEN MAT 调度，本地周期从 3 改为 1。 |
+| `open_random_clients` | `configs/rotate_open_random_clients_seed42_150round/` | 每轮固定随机抽取 3、6、9、12、15、18 个客户端，共六个场景，每轮本地训练 3 个周期。 |
+
+两批沿用 WN18RR 的 18 个语义分区、256 复数维 RotatE、每正例 256 个负例、种子 42、150 个通信轮及分阶段过滤。第二批每轮生成一份新的 18 人随机排列，各场景取对应长度的前缀，无放回抽取。同一轮的小人数名单是大人数名单的子集。六档均直接在云端执行逐行加权 FedAvg，独立于物理边缘分组和 MAT 调度。
+
+在工程父目录预检并启动各批。
+
+```bash
+python -m HFLSnF_KG_v6.run_rotate validate --suite open_local_epoch1
+python -m HFLSnF_KG_v6.run_rotate validate --suite open_random_clients
+python -u -m HFLSnF_KG_v6.run_rotate train --suite open_local_epoch1
+python -u -m HFLSnF_KG_v6.run_rotate train --suite open_random_clients
+```
+
+结果写入 `results/open_local_epoch1/` 和 `results/open_random_clients/` 下各自的时间戳批次目录。使用原 `train --resume "<批次目录>"` 和 `evaluate --batch-dir "<批次目录>"` 命令继续训练或批量测试。可用 `--suite open_random_clients --case open-wn18rr-random-k9` 单跑 9 人档。
+
+比较人数对照时，用各场景的 `summary.json` 读取最佳验证 MRR，并用 `metrics.csv` 核对逐轮参与人数和累计处理的本地正例数。在相同 150 轮预算下，人数更多的场景处理的正例也更多。
+
 ## 128 复数维两组实验
 
 ```bash

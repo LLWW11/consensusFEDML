@@ -1,11 +1,11 @@
-"""为六组实验绑定固定输入，并在同一批次目录内安全续训。"""
+"""为正式批次绑定固定输入，并在同一批次目录内安全续训。"""
 
 from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 
-from .experiment import RESUMABLE_SUITE, SUITE_CASES
+from .experiment import RESUMABLE_SUITE, RESUMABLE_SUITES, SUITE_CASES
 from .tasks.kge.data import file_sha256
 from .training import train_experiment
 
@@ -16,10 +16,10 @@ MANIFEST_NAME = "batch_manifest.json"
 def load_batch_manifest(directory: Path) -> dict:
     """读取指定批次目录的清单并拒绝未知或重复场景。"""
     manifest = json.loads((directory / MANIFEST_NAME).read_text(encoding="utf-8"))
-    if manifest["schema_version"] != 1 or manifest["suite"] != RESUMABLE_SUITE:
+    if manifest["schema_version"] != 1 or manifest["suite"] not in RESUMABLE_SUITES:
         raise ValueError("目录中的实验批次格式不受支持")
     names = manifest["cases"]
-    ordered = [name for name in SUITE_CASES[RESUMABLE_SUITE] if name in names]
+    ordered = [name for name in SUITE_CASES[manifest["suite"]] if name in names]
     if not names or names != ordered:
         raise ValueError("批次清单的场景名称或顺序无效")
     return manifest
@@ -63,11 +63,15 @@ def completed_case(directory: Path, contract: dict):
     return summary
 
 
-def run_batch(directory: Path, prepared_cases: list, device, *, resume: bool = False) -> None:
+def run_batch(directory: Path, prepared_cases: list, device, *, suite: str = RESUMABLE_SUITE,
+              resume: bool = False) -> None:
     """按清单顺序训练或恢复，已完成且通过校验的实验直接跳过。"""
     contracts = {prepared.case.name: prepared.binding() for prepared in prepared_cases}
+    if (suite not in RESUMABLE_SUITES or not contracts or len(contracts) != len(prepared_cases)
+            or list(contracts) != [name for name in SUITE_CASES[suite] if name in contracts]):
+        raise ValueError("训练场景或顺序与所选批次不匹配")
     manifest = {
-        "schema_version": 1, "suite": RESUMABLE_SUITE,
+        "schema_version": 1, "suite": suite,
         "cases": list(contracts), "contracts": contracts,
     }
     if not resume:

@@ -9,7 +9,7 @@ import torch
 
 from .batch import completed_case, load_batch_manifest, lock_batch, run_batch
 from .evaluation import evaluate_checkpoint
-from .experiment import BASELINE_SUITE, PACKAGE_DIR, RESUMABLE_SUITE, SUITE_CASES, load_case, load_recipe, prepare_cases
+from .experiment import BASELINE_SUITE, PACKAGE_DIR, RESUMABLE_SUITES, SUITE_CASES, load_case, load_recipe, prepare_cases
 from .training import train_experiment
 
 
@@ -23,11 +23,11 @@ def build_parser() -> argparse.ArgumentParser:
     for command in (validate, train):
         command.add_argument("--suite", choices=tuple(SUITE_CASES), help="选择配置批次，默认 128 复数维")
         command.add_argument("--case", choices=("both",) + cases, help="选择单组场景，默认运行该批次全部场景")
-    train.add_argument("--resume", type=Path, help="根据已有 256 复数维批次目录继续运行")
+    train.add_argument("--resume", type=Path, help="按已有批次目录的清单继续运行")
     evaluate = commands.add_parser("evaluate", help="独立完整测试最佳检查点")
     targets = evaluate.add_mutually_exclusive_group(required=True)
     targets.add_argument("--result-dir", type=Path, help="单组训练结果目录")
-    targets.add_argument("--batch-dir", type=Path, help="测试已完成的 256 复数维批次")
+    targets.add_argument("--batch-dir", type=Path, help="测试已完成批次中的全部最佳检查点")
     for command in (train, evaluate):
         command.add_argument("--gpu-id", type=int, default=0, help="PyTorch 可见的 CUDA 设备编号")
     return parser
@@ -74,11 +74,12 @@ def main(argv=None) -> None:
 
     resume = getattr(args, "resume", None)
     if resume is not None:
-        if args.case is not None or args.suite not in (None, RESUMABLE_SUITE):
-            parser.error("--resume 按原批次清单恢复，不能另外选择场景或更换批次")
         resume = resume.expanduser().absolute()
-        suite = RESUMABLE_SUITE
-        names = tuple(load_batch_manifest(resume)["cases"])
+        manifest = load_batch_manifest(resume)
+        suite = manifest["suite"]
+        if args.case is not None or args.suite not in (None, suite):
+            parser.error("--resume 按原批次清单恢复，不能另外选择场景或更换批次")
+        names = tuple(manifest["cases"])
     else:
         suite = args.suite or BASELINE_SUITE
         if args.case not in (None, "both") and args.case not in SUITE_CASES[suite]:
@@ -91,10 +92,10 @@ def main(argv=None) -> None:
         print_json({**prepared.audit(), "schedule": prepared.schedule})
         if args.command == "train":
             prepared_cases.append(prepared)
-    if args.command == "train" and suite == RESUMABLE_SUITE:
+    if args.command == "train" and suite in RESUMABLE_SUITES:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         directory = resume if resume is not None else PACKAGE_DIR / "results" / suite / ("batch_" + stamp)
-        run_batch(directory, prepared_cases, device, resume=resume is not None)
+        run_batch(directory, prepared_cases, device, suite=suite, resume=resume is not None)
         return
     for prepared in prepared_cases:
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
