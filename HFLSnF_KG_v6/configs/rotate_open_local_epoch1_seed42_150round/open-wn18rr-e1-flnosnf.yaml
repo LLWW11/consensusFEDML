@@ -1,0 +1,14 @@
+# Replay the frozen V5 flnosnf schedule for this dataset.
+dataset: wn18rr
+data_directory: data/wn18rr
+network: open
+topology_file: assets/topologies/open.mat
+topology_sha256: f77cb17437d17c1bee2f441fad02fe85bdc49b20dc52921c7458ccf14828e3d5
+topology_provenance: synthetic_reconstruction_from_varctrl_counts
+client_count: 18
+edge_slots: 0
+domain_extractor: relation_name
+partition_hash: 8c519d5a074e0c64a5c738968d9e576ce8b6b1f6343b2a2cb406fc1ade08569c
+schedule_hash: 2814cbe482f5a308ed5dc01e421ab692ebc91dfe31dc4673c41db66476586a56
+architecture: fl
+snf_enabled: false

@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 import hashlib
 import json
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 
 import numpy as np
 import yaml
@@ -18,6 +18,10 @@ from .tasks.kge.graph_semantic_partition import partition_train_triples_by_seman
 PACKAGE_DIR = Path(__file__).absolute().parent
 BASELINE_SUITE = "dim128_neg256"
 RESUMABLE_SUITE = "dim256_neg256"
+OPEN_LOCAL_EPOCH1_SUITE = "open_local_epoch1"
+OPEN_RANDOM_CLIENTS_SUITE = "open_random_clients"
+METRO_YAGO3_10_SUITE = "metro_yago3_10"
+RESUMABLE_SUITES = (RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, METRO_YAGO3_10_SUITE)
 CASE_NAMES = ("metro-fb15k237", "open-wn18rr")
 SUITE_CASES = {
     BASELINE_SUITE: CASE_NAMES,
@@ -26,10 +30,22 @@ SUITE_CASES = {
         for name in CASE_NAMES
         for method in ("hflsnf", "hflnosnf", "flnosnf")
     ),
+    OPEN_LOCAL_EPOCH1_SUITE: tuple(
+        "open-wn18rr-e1-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
+    OPEN_RANDOM_CLIENTS_SUITE: tuple(
+        "open-wn18rr-random-k{}".format(count) for count in (3, 6, 9, 12, 15, 18)
+    ),
+    METRO_YAGO3_10_SUITE: tuple(
+        "metro-yago3-10-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
 }
 SUITE_CONFIGS = {
     BASELINE_SUITE: PACKAGE_DIR / "configs" / "rotate_hflsnf_seed42_150round",
     RESUMABLE_SUITE: PACKAGE_DIR / "configs" / "rotate_dim256_neg256_seed42_150round",
+    OPEN_LOCAL_EPOCH1_SUITE: PACKAGE_DIR / "configs" / "rotate_open_local_epoch1_seed42_150round",
+    OPEN_RANDOM_CLIENTS_SUITE: PACKAGE_DIR / "configs" / "rotate_open_random_clients_seed42_150round",
+    METRO_YAGO3_10_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_150round",
 }
 TRAIN_FILTER = "train"
 VALIDATION_FILTER = "train+valid"
@@ -66,8 +82,8 @@ class CaseConfig:
     dataset: str
     data_directory: str
     network: str
-    topology_file: str
-    topology_sha256: str
+    topology_file: Optional[str]
+    topology_sha256: Optional[str]
     topology_provenance: str
     client_count: int
     edge_slots: int
@@ -76,10 +92,13 @@ class CaseConfig:
     schedule_hash: str
     architecture: str = "hfl"
     snf_enabled: bool = True
+    random_participant_count: Optional[int] = None
 
     @property
     def method(self) -> str:
         """返回该分组与存储转发选项对应的实验方法名。"""
+        if self.random_participant_count is not None:
+            return "RandomK{}".format(self.random_participant_count)
         if self.architecture == "fl":
             return "FLnoSnF"
         return "HFLSnF" if self.snf_enabled else "HFLnoSnF"
@@ -98,7 +117,7 @@ class PreparedExperiment:
 
     def audit(self) -> dict:
         """输出足以辨认输入和实验口径的预检摘要。"""
-        return {
+        result = {
             "case": self.case.name,
             "method": self.case.method,
             "dataset": self.federated_data.dataset.summary(),
@@ -113,14 +132,24 @@ class PreparedExperiment:
             "validation_truth_filter": VALIDATION_FILTER,
             "test_truth_filter": TEST_FILTER,
         }
+        if self.case.random_participant_count is not None:
+            result.update(
+                random_participant_count=self.case.random_participant_count,
+                sampling_seed=self.training.seed,
+            )
+        return result
 
     def binding(self) -> dict:
         """返回批次清单与续训检查点共享的配置及数据合同。"""
-        return {"case": asdict(self.case), "training": asdict(self.training), "audit": self.audit()}
+        config = asdict(self.case)
+        # 历史 MAT 批次的清单和已提交检查点保持原有配置字段。
+        if self.case.random_participant_count is None:
+            config.pop("random_participant_count")
+        return {"case": config, "training": asdict(self.training), "audit": self.audit()}
 
 
 def load_case(name: str) -> CaseConfig:
-    """根据唯一场景名读取对应配置，包括旧批次和六组新实验。"""
+    """根据唯一场景名读取对应批次的场景配置。"""
     for suite, names in SUITE_CASES.items():
         if name in names:
             path = SUITE_CONFIGS[suite] / (name + ".yaml")
@@ -172,13 +201,27 @@ def audit_schedule(topologies: Tuple[RoundTopology, ...], partitions) -> dict:
     }
 
 
-def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnowledgeGraphData = None) -> PreparedExperiment:
-    """以 V5 的划分和 MAT 解析器校验每组实验的两项冻结指纹。"""
+def random_client_topologies(client_count: int, participant_count: int, rounds: int,
+                             seed: int) -> Tuple[RoundTopology, ...]:
+    """每轮从共同的随机排列取固定长度前缀，生成无物理边缘的平层调度。"""
+    if type(participant_count) is not int or not 1 <= participant_count <= client_count:
+        raise ValueError("随机参与人数必须为客户端池内的正整数")
+    rng = np.random.RandomState(seed)
+    return tuple(
+        RoundTopology.from_groups(
+            {0: sorted(rng.permutation(client_count)[:participant_count])}, index, {},
+        )
+        for index in range(rounds)
+    )
+
+
+def _mat_topologies(case: CaseConfig, training: TrainingConfig) -> tuple:
+    """校验已有 MAT 输入并读取正式训练窗口的参与及分组。"""
+    if not case.topology_file or not case.topology_sha256:
+        raise ValueError("MAT 场景必须提供调度文件及内容哈希")
     path = PACKAGE_DIR / case.topology_file
     if file_sha256(path) != case.topology_sha256:
         raise ValueError("MAT 调度文件与冻结内容哈希不一致：{}".format(path))
-    if case.architecture == "fl" and (case.snf_enabled or case.edge_slots != 0):
-        raise ValueError("FLnoSnF 配置必须关闭存储转发，物理边缘槽位为零")
     provider = MatlabTopologyProvider(
         path, case.architecture, case.snf_enabled, "fixed",
         training.topology_util, case.client_count, "strict",
@@ -194,7 +237,32 @@ def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnow
     ):
         raise ValueError("OPEN 调度的重建来源标记与配置不一致")
     metadata["schedule_provenance"] = case.topology_provenance
-    topologies = tuple(provider.get_round(index) for index in range(training.rounds))
+    return tuple(provider.get_round(index) for index in range(training.rounds)), metadata
+
+
+def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnowledgeGraphData = None) -> PreparedExperiment:
+    """校验数据分区和逐轮调度的冻结指纹。"""
+    if case.architecture == "fl" and (case.snf_enabled or case.edge_slots != 0):
+        raise ValueError("平层配置必须关闭存储转发，物理边缘槽位为零")
+    if case.random_participant_count is None:
+        topologies, metadata = _mat_topologies(case, training)
+    else:
+        if (case.architecture != "fl" or case.topology_file is not None
+                or case.topology_sha256 is not None
+                or case.topology_provenance != "synthetic_nested_random_uniform"):
+            raise ValueError("随机参与场景须使用无 MAT 的平层调度")
+        topologies = random_client_topologies(
+            case.client_count, case.random_participant_count, training.rounds, training.seed,
+        )
+        metadata = {
+            "provider_type": "nested_random_uniform",
+            "schedule_provenance": case.topology_provenance,
+            "sampling_seed": training.seed,
+            "client_pool_size": case.client_count,
+            "participants_per_round": case.random_participant_count,
+            "source_round_count": training.rounds,
+            "physical_feasibility_validated": False,
+        }
     if data is None:
         dataset = load_frozen_dataset(case.dataset, PACKAGE_DIR / case.data_directory)
         data = partition_train_triples_by_semantic_domain_graph_local(
@@ -206,7 +274,7 @@ def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnow
     schedule = audit_schedule(topologies, data.partitions)
     if data.partition_hash != case.partition_hash or schedule["schedule_hash"] != case.schedule_hash:
         raise ValueError(
-            "V5 冻结合同不匹配，场景 {}，分区 {}，调度 {}".format(
+            "冻结合同不匹配，场景 {}，分区 {}，调度 {}".format(
                 case.name, data.partition_hash, schedule["schedule_hash"],
             )
         )
