@@ -32,3 +32,25 @@ newIdea/
 
 
 /Topo_other
+
+# --- 本地垃圾/生成物忽略（2026-11-20 清理，未提交） ---
+**/.matlab_tmp/
+__pycache__/
+*~
+.scratch/
+*.log
+*.sqlite3
+*.bak
+*.bak_*
+*.fig
+/HFLSnF_KG_v5/artifacts/
+/HFLSnF_KG_v5/data/KGDatasets/
+/Topo_new/backup_single_solve_*/
+
+# --- 结果/数据/图表产物不提交（2026-12-02 建 desktop 分支） ---
+/HFLSnF_KG_v6/results/
+/HFLSnF_KG_v6/data/
+/HFLSnF_KG_v6/assets/topologies/*.mat
+fig-*.png
+/多跳协作推理/figures/
+*.pdf
