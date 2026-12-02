@@ -1,0 +1,16 @@
+{
+  "dataset": "yago3-10",
+  "entity_count": 123183,
+  "relation_count": 37,
+  "triple_counts": {
+    "train": 1079040,
+    "valid": 5000,
+    "test": 5000
+  },
+  "files_sha256": {
+    "id_mapping.json": "f13e68f88b5459ff45de517b57cc387df81e4ae959eb7ba15824beff2739bc6f",
+    "train.txt": "afb9b51c68d1c997e85655477045b4c5146cd2a6b50b6eea5373383f35dcb12a",
+    "valid.txt": "c9018b77ec77e99f8d48bc3258d404f10b2049a6c7b4ac6eb663697e799dc6f5",
+    "test.txt": "4be94d6051931442935f4e48e77cc4a4808627dd7c2a661d2d15f034e3737263"
+  }
+}

@@ -20,7 +20,8 @@ BASELINE_SUITE = "dim128_neg256"
 RESUMABLE_SUITE = "dim256_neg256"
 OPEN_LOCAL_EPOCH1_SUITE = "open_local_epoch1"
 OPEN_RANDOM_CLIENTS_SUITE = "open_random_clients"
-RESUMABLE_SUITES = (RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE)
+METRO_YAGO3_10_SUITE = "metro_yago3_10"
+RESUMABLE_SUITES = (RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, METRO_YAGO3_10_SUITE)
 CASE_NAMES = ("metro-fb15k237", "open-wn18rr")
 SUITE_CASES = {
     BASELINE_SUITE: CASE_NAMES,
@@ -35,12 +36,16 @@ SUITE_CASES = {
     OPEN_RANDOM_CLIENTS_SUITE: tuple(
         "open-wn18rr-random-k{}".format(count) for count in (3, 6, 9, 12, 15, 18)
     ),
+    METRO_YAGO3_10_SUITE: tuple(
+        "metro-yago3-10-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
 }
 SUITE_CONFIGS = {
     BASELINE_SUITE: PACKAGE_DIR / "configs" / "rotate_hflsnf_seed42_150round",
     RESUMABLE_SUITE: PACKAGE_DIR / "configs" / "rotate_dim256_neg256_seed42_150round",
     OPEN_LOCAL_EPOCH1_SUITE: PACKAGE_DIR / "configs" / "rotate_open_local_epoch1_seed42_150round",
     OPEN_RANDOM_CLIENTS_SUITE: PACKAGE_DIR / "configs" / "rotate_open_random_clients_seed42_150round",
+    METRO_YAGO3_10_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_150round",
 }
 TRAIN_FILTER = "train"
 VALIDATION_FILTER = "train+valid"

@@ -1,4 +1,4 @@
-"""使用小图核验六组配置、平层聚合及批次断点恢复。"""
+"""核验批次配置，并使用小图测试平层聚合及断点恢复。"""
 
 import csv
 from dataclasses import replace
@@ -15,7 +15,7 @@ from HFLSnF_KG_v6.batch import load_batch_manifest, lock_batch, run_batch
 from HFLSnF_KG_v6.core.result_writer import ExperimentResultWriter
 from HFLSnF_KG_v6.core.topology import RoundTopology
 from HFLSnF_KG_v6.experiment import (
-    OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
+    METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
     PreparedExperiment, audit_schedule, load_case, load_recipe, prepare_case,
     random_client_topologies,
 )
@@ -46,16 +46,33 @@ class RotateBatchTests(unittest.TestCase):
         for group in (cases[:3], cases[3:]):
             self.assertEqual(len({case.partition_hash for case in group}), 1)
 
-    def test_entry_dispatches_all_six_cases(self):
-        """统一训练入口在未指定单组时按固定顺序交付全部六个场景。"""
-        with patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=torch.device("cpu")), \
-                patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=[]) as prepare, \
-                patch("HFLSnF_KG_v6.run_rotate.run_batch") as launch:
-            main(["train", "--suite", RESUMABLE_SUITE])
-            prepare.assert_called_once_with(SUITE_CASES[RESUMABLE_SUITE], load_recipe(RESUMABLE_SUITE))
-            launch.assert_called_once()
-            self.assertEqual(launch.call_args[0][0].parent.name, RESUMABLE_SUITE)
-            self.assertFalse(launch.call_args[1]["resume"])
+    def test_metro_yago3_10_keeps_original_metro_recipe_and_schedules(self):
+        """核对三种方法共用 YAGO3-10 划分并继承对应的 Metro 调度。"""
+        self.assertEqual(load_recipe(METRO_YAGO3_10_SUITE), load_recipe(RESUMABLE_SUITE))
+        cases = [load_case(name) for name in SUITE_CASES[METRO_YAGO3_10_SUITE]]
+        self.assertEqual([case.method for case in cases], ["HFLSnF", "HFLnoSnF", "FLnoSnF"])
+        self.assertEqual(len({case.partition_hash for case in cases}), 1)
+        for case in cases:
+            baseline = load_case(case.name.replace("yago3-10", "fb15k237"))
+            self.assertNotEqual(case.partition_hash, baseline.partition_hash)
+            self.assertEqual(case, replace(
+                baseline, name=case.name, dataset="yago3-10", data_directory="data/YAGO3-10",
+                domain_extractor="relation_name", partition_hash=case.partition_hash,
+            ))
+
+    def test_entry_dispatches_all_cases_in_suite_order(self):
+        """统一训练入口在未指定单组时按配置顺序交付整个批次。"""
+        for suite in (RESUMABLE_SUITE, METRO_YAGO3_10_SUITE):
+            with self.subTest(suite=suite), \
+                    patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=torch.device("cpu")), \
+                    patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=[]) as prepare, \
+                    patch("HFLSnF_KG_v6.run_rotate.run_batch") as launch:
+                main(["train", "--suite", suite])
+                prepare.assert_called_once_with(SUITE_CASES[suite], load_recipe(suite))
+                launch.assert_called_once()
+                self.assertEqual(launch.call_args[0][0].parent.name, suite)
+                self.assertEqual(launch.call_args[1]["suite"], suite)
+                self.assertFalse(launch.call_args[1]["resume"])
 
     def test_open_local_epoch1_keeps_original_open_cases(self):
         """逐项对照原批次，确认只改本地周期、场景名和结果目录。"""
