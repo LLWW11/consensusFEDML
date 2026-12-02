@@ -12,6 +12,8 @@
 *.pyc
 *.xz
 *.h5
+*.tar
+*.tar.gz
 codex_worklog.md
 
 */result/*
