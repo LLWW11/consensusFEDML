@@ -1,0 +1,8 @@
+!/data/FB15k-237/*.txt
+!/data/FB15k-237/*.json
+!/data/wn18rr/*.txt
+!/data/wn18rr/*.json
+!/assets/topologies/open.audit.json
+/results/
+__pycache__/
+.pytest_cache/

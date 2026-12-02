@@ -1,0 +1,75 @@
+# 第六版联邦 RotatE 实验
+
+把本目录整体同步到服务器，在其父目录运行。工程包含两套冻结数据、两份拓扑调度及所需代码。使用服务器现有的 CUDA 版 PyTorch 环境，并确保安装 NumPy、SciPy 和 PyYAML。预检可以在 CPU 上运行，正式训练和独立测试使用指定的 CUDA 设备。
+
+| 场景 | 拓扑与数据 | 客户端数 | 边缘槽位 | 通信轮数 |
+| --- | --- | ---: | ---: | ---: |
+| `metro-fb15k237` | Metro、FB15k-237、HFLSnF | 37 | 6 | 150 |
+| `open-wn18rr` | OPEN、WN18RR、HFLSnF | 18 | 4 | 150 |
+
+两组使用种子 42、128 复数维 RotatE、逐行加权 FedAvg 和拓扑利用率 0.6 的冻结调度。本地每轮训练 3 个周期，批量大小 1024，每个正例抽取 256 个负例。Adam 每次客户端参与时初始化，学习率 `5e-4`，自对抗温度 `1.0`，边际参数 `9.0`。每轮验证，优先保存验证 MRR 最高的轮次，并列时保留较早的一轮。OPEN 的参与及分组来自第五版的受控人数重建，沿用原文件中的物理可行性标记。
+
+本批配置集中在 `configs/rotate_hflsnf_seed42_150round/`，包含两份场景配置和一份共享训练配置 `training.yaml`。后续实验可在 `configs/` 下按批次另建子目录。
+
+## 256 复数维六组实验
+
+配置在 `configs/rotate_dim256_neg256_seed42_150round/`。Metro + FB15k-237 和 OPEN + WN18RR 各运行 HFLSnF、HFLnoSnF、FLnoSnF，先跑 Metro，再跑 OPEN。每个场景均沿用第五版对应方法的 150 轮调度和数据划分。两种分层方法按边缘分组累加，FLnoSnF 在云端直接合并。两组的三个方法各自共享同一划分。
+
+共享训练配方从 128 改为 256 复数维，继续使用种子 42、每个正例 256 个负例、150 个通信轮、每轮 3 个本地周期及原学习率和过滤协议。下列命令均从工程父目录执行。
+
+```bash
+python -m HFLSnF_KG_v6.run_rotate validate --suite dim256_neg256
+python -u -m HFLSnF_KG_v6.run_rotate train --suite dim256_neg256
+```
+
+终端会打印批次目录，路径形如 `HFLSnF_KG_v6/results/dim256_neg256/batch_YYYYMMDD_HHMMSS_ffffff/`。中断后把该目录传给恢复命令。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate train --resume "<批次目录>"
+```
+
+恢复时会核对原批次清单，跳过已完成且检查点完整的场景。每完成一轮，`model_latest.pt` 原子保存最近的全局模型、最佳验证模型和逐轮记录。恢复从下一未提交轮开始，重建指标与调度日志。全部轮次完成后生成 `model_best.pt` 和 `summary.json`。同一批次允许一个写入进程。
+
+全部训练完成后，可对批次内每组最佳模型执行独立全量测试。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
+```
+
+## 128 复数维两组实验
+
+```bash
+python -m HFLSnF_KG_v6.run_rotate validate
+python -u -m HFLSnF_KG_v6.run_rotate train
+```
+
+预检逐组重新计算划分和 150 轮调度哈希，核对与第五版的冻结结果一致。训练依次运行 Metro 和 OPEN，开头打印场景的审计信息和结果目录。若只需单跑一组，使用对应的命令。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate train --case metro-fb15k237
+python -u -m HFLSnF_KG_v6.run_rotate train --case open-wn18rr
+```
+
+`train` 和 `evaluate` 默认使用 PyTorch 可见的第 0 张显卡，可用 `--gpu-id 1` 等指定设备。128 复数维训练每次创建新的时间戳目录。中断后用单组命令重跑需要完成的场景。
+
+两组训练完成后，对各自训练命令打印的结果目录执行一次独立测试。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate evaluate --result-dir "<单组结果目录>"
+```
+
+## 数据和模型口径
+
+- 实体和关系沿用第五版全局编号。训练阶段只读取冻结编号、训练集和验证集。训练负采样使用训练真事实过滤，验证用训练与验证真事实过滤，独立测试才读取测试事实，并用三份已知事实过滤。
+- FB15k-237 使用 14,541 个候选实体，全量测试共 20,466 条三元组、40,932 个头尾查询。WN18RR 使用 40,943 个候选实体，全量测试共 3,134 条三元组、6,268 个头尾查询。结果采用乐观并列规则。
+- RotatE 实体用 FP32 实部及虚部表示，关系按连续参数保存，打分时投射为单位模旋转。边缘端按本地正事实行计数累加，云端统一除权重。没有贡献的行保留轮初值。[作者实现的初始化](https://github.com/DeepGraphLearning/KnowledgeGraphEmbedding/blob/master/codes/model.py#L19-L54) · [作者实现的距离函数](https://github.com/DeepGraphLearning/KnowledgeGraphEmbedding/blob/master/codes/model.py#L191-L217)
+- 第五版历史成绩可以作为背景参考。若要把 MRR 的变化归因于模型，需要在相同的事实过滤协议下重跑 TransE。
+
+## 结果文件
+
+- `metrics.csv` 包含每轮参与者数量、训练损失、验证指标和用时。`dynamic_topology_schedule.jsonl` 记录活跃客户端、边缘组和有贡献的参数行。
+- `config_snapshot.json`、`input_contract.json`、`client_partition_summary.json` 和 `topology_metadata.json` 保存训练配方、数据、分区和调度的审计信息。
+- `model_best.pt` 保存最佳验证轮的模型参数、模型结构及固定编号。`summary.json` 保存完成状态、最佳轮次、验证结果和检查点哈希。
+- 独立测试写入 `full_official_evaluation`，其中 `official_evaluation_summary.json` 汇总 MRR 和 Hits@1/3/10，`relation_metrics.csv` 与 `query_ranks.csv` 提供逐关系和逐查询结果。
+
+本地可运行 `python -m HFLSnF_KG_v6.tests.test_rotate` 和 `python -m HFLSnF_KG_v6.tests.test_batch`，检查打分、聚合、事实隔离及批次恢复。
