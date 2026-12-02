@@ -159,8 +159,17 @@ class ConfigArchiveContractTest(unittest.TestCase):
 
         # 文件名在整个配置树中保持唯一，避免按名称查找时出现歧义。
         all_yaml = tuple(sorted(CONFIG_DIR.rglob("*.yaml")))
-        self.assertEqual(len(all_yaml), 53)
-        self.assertEqual(len({path.name for path in all_yaml}), 53)
+        additions = {
+            "dynamic_dim128": 1,
+            "dynamic_fedavg_seed42_lr5e-4": 3,
+            "lightweight_fedadam_seed42": 4,
+            "lightweight_fedavg_seed42_dim128_neg64": 3,
+        }
+        for name, count in additions.items():
+            self.assertEqual(len(tuple((CONFIG_DIR / name).glob("*.yaml"))), count, name)
+        expected_total = 53 + sum(additions.values())
+        self.assertEqual(len(all_yaml), expected_total)
+        self.assertEqual(len({path.name for path in all_yaml}), expected_total)
         self.assertTrue((CONFIG_DIR / "README.md").is_file())
         self.assertTrue((archive_root / "README.md").is_file())
         for path in all_yaml:

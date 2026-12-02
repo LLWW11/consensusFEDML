@@ -36,6 +36,10 @@ def _finite_optional_number(
     if value is None:
         return float("nan")
     numeric = float(value)
+    # 旧版 summary.json 会把该字段写成 NaN，表示没有记录集中式参考值；
+    # 与 V5 保持一致，显式 NaN 视为缺失，不视为合同失败。
+    if math.isnan(numeric):
+        return float("nan")
     if not math.isfinite(numeric):
         raise ValueError("字段{}不是有限数".format(field_name))
     return numeric

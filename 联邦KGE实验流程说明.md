@@ -1,4 +1,4 @@
-##1. 客户端划分机制：基于头实体的贪心均衡划分
+## 1. 客户端划分机制：基于头实体的贪心均衡划分
 
 **数据集**：FB15k-237，train 约 27.2 万条三元组、valid 17,535、test 20,466，实体 14,541、关系 237。
 
@@ -46,7 +46,7 @@ GitHub链接：[FB15k-237官方数据集](https://github.com/villmow/datasets_kn
 
 每个活跃客户端从**同一份轮初全局参数**开始本地训练。具体工作流程：
 
-**(1) 参数下发**：将云端完整实体/关系嵌入表载入共享 TransE 模型（256 维：如`/m/027rn` 映射为一个256维的连续实数向量，L1 距离），所有客户端在同一通信轮内从同一全局状态出发。
+(1) **参数下发**：将云端完整实体/关系嵌入表载入共享 TransE 模型（256 维：如`/m/027rn` 映射为一个256维的连续实数向量，L1 距离），所有客户端在同一通信轮内从同一全局状态出发。
 
 **(2) TransE 模型参数与得分函数**
 
@@ -206,7 +206,7 @@ $$\mathbf{m}_i^{(r)}=\beta_1\,\mathbf{m}_i^{(r-1)}+(1-\beta_1)\,\Delta_i^{(r)} \
 
 $$\mathbf{v}_i^{(r)}=\beta_2\,\mathbf{v}_i^{(r-1)}+(1-\beta_2)\,\big(\Delta_i^{(r)}\big)^{\odot 2} \tag{21}$$
 
-其中服务器超参数为 $\eta_s=0.1$、$\beta_1=0.9$、$\beta_2=0.99$、$\tau=0.001$。设服务器步数 $t=r$，经偏差修正：
+其中服务器超参数为 $\eta_s=0.1$、$\beta_1=0.9$、$\beta_2=0.99$、$\tau=0.001$（**此为论文示例取值；v5 主线实际取 $\eta_s=0.05$ 且关闭偏差修正，见本节 (4)(5) 小节的代码与配置对照**）。设服务器步数 $t=r$，经偏差修正：
 
 $$\hat{\mathbf{m}}_i^{(r)}=\frac{\mathbf{m}_i^{(r)}}{1-\beta_1^{\,t}},\qquad \hat{\mathbf{v}}_i^{(r)}=\frac{\mathbf{v}_i^{(r)}}{1-\beta_2^{\,t}} \tag{22}$$
 
@@ -217,6 +217,31 @@ $$\mathbf{u}_i^{(r)}=\frac{\eta_s\cdot\hat{\mathbf{m}}_i^{(r)}}{\sqrt{\hat{\math
 $$\boldsymbol{\theta}_i^{(r+1)}=\boldsymbol{\theta}_i^{(r)}+\mathbb{1}\!\left[\widetilde{D}_i^{(r)}>0\right]\cdot\mathbf{u}_i^{(r)} \tag{24}$$
 
 即仅对有效行施加 FedAdam 更新，无效行保持 $\boldsymbol{\theta}_i^{(r)}$ 不变。该掩码机制与式 (18) 的回退机制协同，确保动态拓扑下未被训练的实体行不会被错误更新。
+
+
+**(4) 实现对照：v5 用的是 FedAvg 还是 FedAdam？**
+
+一句话：**两者都用，且不是二选一，而是"FedAvg 候选 → 服务端 FedAdam"两级串联**。边缘/云端先按行出现次数做 RowCountWeightedFedAvg，得到候选模型 $\boldsymbol{\theta}^{\text{cand}}$（式 13–18）；云端再把它当作一次"伪梯度"交给逐行 FedAdam（式 19–24），产生真正下发给下一轮的 $\boldsymbol{\theta}^{(r+1)}$。因此式 (18) 之前是 FedAvg 部分，式 (19) 之后是 FedAdam 部分，二者是同一条流水线的两段。
+
+- **代码位置**：行级加权平均在 HFLSnF_KG_v5/core/aggregation.py:392 的 RowCountWeightedFedAvgAggregator；FedAdam 在 HFLSnF_KG_v5/core/server_optimization.py:11 的 RowWiseFedAdamOptimizer；串联点在 HFLSnF_KG_v5/fedml_kge/dynamic_trainer.py:496-519——先 aggregator.finalize(...) 得 FedAvg 候选，再 server_fedadam_optimizer.step(...) 得新全局状态。
+- **可切换，且缺省是纯 FedAvg**：server_optimizer 只接受 fedavg / fedadam，缺省 fedavg（dynamic_trainer.py:137-143）。fedadam 必须与 aggregation_mode=row_count_weighted 搭配，否则构造期直接抛错（dynamic_trainer.py:144-150）。取 fedavg 时 new_global_state = fedavg_candidate_state，即退化为纯行级加权 FedAvg、不维护任何服务端动量（dynamic_trainer.py:518-539）。
+- **v5 主线全部开启 FedAdam**：正式主线配置写死 "server_optimizer": "fedadam"，例如 HFLSnF_KG_v5/configs/dynamic/final_dynamic_fedadam_hflsnf_u0p6_bcfalse_seed42_150round_cuda.yaml:33-39 与 HFLSnF_KG_v5/tasks/kge/fixed_count_four_scenarios.py:425-430。**结论：v5 主报表的 MRR / Hits@k 来自 FedAvg + FedAdam，不是纯 FedAvg。**
+- **纯 FedAvg 仅作对照臂**：HFLSnF_KG_v5/tasks/kge/graph_semantic_fedavg_comparison.py:149-172 从"同种子、同拓扑"的 FedAdam 配置派生 FedAvg 配置——把 server_optimizer 改成 fedavg，并删除 5 个 FedAdam 专属字段（server_learning_rate、server_beta1、server_beta2、server_tau、server_bias_correction，见同文件 FEDADAM_ONLY_FIELDS）。但该对照臂的本地学习率另设为 5e-4（graph_semantic_fedavg_seed42.py:26），FedAdam 主线是 5e-5，**比较 FedAvg vs FedAdam 时这一项不是单变量**，论文中须显式声明。
+
+**(5) 超参口径：本文档公式 vs v5 实际配置**
+
+| 项 | 式 (20)–(24) 的写法 | v5 主线实际值 | 说明 |
+| --- | --- | --- | --- |
+| 服务器学习率 $\eta_s$ | 0.1 | **0.05** | dynamic / stochastic / fedadam_stage2 系列 150 轮正式配置为 0.05；fixed_count_four_scenarios.py 的正式训练合同为 0.1 |
+| $\beta_1$ / $\beta_2$ | 0.9 / 0.99 | 0.9 / 0.99 | 全部配置一致 |
+| $\tau$ | 0.001 | 0.001 | 全部配置一致 |
+| 偏差修正 | 式 (22) 默认开启 | **关闭** | server_bias_correction: false（上引 YAML 第 39 行） |
+
+因此主线实验实际执行的是**不做偏差修正的 FedAdam**：
+
+$$\mathbf{u}_i^{(r)}=\frac{\eta_s\cdot\mathbf{m}_i^{(r)}}{\sqrt{\mathbf{v}_i^{(r)}}+\tau}\tag{25}$$
+
+其中 $\mathbf{m}_i^{(r)}$、$\mathbf{v}_i^{(r)}$ 直接取式 (20)(21) 的未校正动量，不再除以 $1-\beta^{\,t}$。代码开关为 bias_correction（构造默认 False，见 server_optimization.py:20；生效位置 server_optimization.py:191-193），仅 fedadam_stage1、fixed_count_four_scenarios 等筛查/合同配置置 True。论文若引用式 (22)，必须同时说明主线 $\text{bc}=\text{False}$，否则公式与实际不一致。
 
 **大白话：**
 
@@ -234,7 +259,7 @@ $$\boldsymbol{\theta}_i^{(r+1)}=\boldsymbol{\theta}_i^{(r)}+\mathbb{1}\!\left[\w
 >     先算更新增量 Δ = 候选模型 − 上一轮全局模型（"大家这轮想让参数往哪走"）；
 >     每个实体行/关系行单独维护一阶动量 m（"历史想往哪走"）和二阶动量 v（"历史走得有多大步"），都是指数移动平均，相当于记住过去的趋势；
 >     只对有效行更新：新参数 = 旧参数 + 学习率 × m̂ / (√v̂ + τ)。
->     超参数：学习率 0.1、一二阶动量衰减系数β₁=0.9、β₂=0.99、步长τ=0.001，开启偏差修正（前几步动量从 0 开始，先校正一下避免步子过小）。
+>     超参数：一二阶动量衰减系数β₁=0.9、β₂=0.99、步长τ=0.001；学习率主线取 0.05（论文式 (20)-(24) 里的 0.1 只是示例值），且主线**关闭**偏差修正（bc=False）——此时直接用未校正的 m、v，不再除以 1-βᵗ，即式 (25)。只有 fedadam_stage1、fixed_count_four_scenarios 等筛查/合同配置才开启偏差修正（前几步动量从 0 开始，先校正一下避免步子过小）。
 >     关键设计：FedAdam 也只动"有效行"，无效行（本轮没人训练的实体）的动量不更新、参数不动。这一步和第二步的"回退"是配套的——回退保证无效行参数不被改，掩码保证无效行的动量不被污染，这样动态拓扑下没被选中的实体不会因为巧合被错误更新。
 >  - 类比
 >     合并：各考场把"每道题的总分 + 总人数"汇总到教育局；
@@ -271,3 +296,27 @@ $$\xrightarrow{\text{归一化}}\; \boldsymbol{\theta}^{\text{cand}} \;\xrightar
 2. **行出现次数加权**：聚合权重为实体/关系在本地正三元组中的出现次数 $c_{k,i}$，而非客户端三元组总量，使高频实体获得更大权重。
 3. **零贡献行回退与有效行掩码协同**：式 (18) 让无贡献行回退至全局值，式 (24) 让 FedAdam 仅更新有效行，二者共同保护动态拓扑下未被训练的实体。
 4. **两级延迟归一化**：边缘层仅产出未归一化的 $(S_{g,i},D_{g,i})$，直到云端融合后才 finalize，避免边缘过早归一化造成精度损失。
+
+---
+
+## 附录：研究假设、证据链状态与缺口（2026-11-20 增补）
+
+> 本附录把训练/聚合流程放回整个研究假设中定位。完整全局视图见根目录 `README.md`；v5 提升归因见 `v5_vs_v3v4_提升原因分析.md`。
+
+### A. 本文档覆盖的链路位置
+
+本文档描述的是证据链的第④⑤段——"参与集合 → 行级聚合 → FedAdam → KGE 指标"。
+它**不**覆盖第①②③段（TSMLG 建模、SnF 转发、拥塞→参与人数），那些由 MATLAB 侧（`Topo_opt/`、`TopoOptV2/`）生成 `.mat` 调度后，经 `HFLSnF_KG_v5/core/matlab_topology_schedule.py` 映射进训练流程。
+
+### B. 关键边界声明
+
+1. **Python 侧不模拟网络**：SnF/noSnF 的差异只体现为 MAT 调度中"哪些客户端本轮属于哪个边缘组"，队列、时延、丢包不在 Python 侧重算。论文中应写"调度复现（schedule replay）"，而非"网络仿真"。
+2. **参与人数 ≠ 优化预算**：本地 3 epoch、Adam 每轮 reset、聚合为加权平均——更多客户端意味着"被平均的更新更多"，不等于"训练步数更多"。总数据暴露量、通信轮数、参与集合三者须分别报告（参见 `HFLSnF_KG_v5/reports/open_wn18rr_seed42_diagnosis_20261017`）。
+3. **SnF vs noSnF 的对照原则**：若两臂活跃人数不同，必须增加"匹配活跃客户端数"或"匹配通信预算"的对照，否则不能把指标差异归因于 SnF 算法本身（`计划/plan.md` 阶段八）。
+4. **零贡献行与动态拓扑**：式 (18) 的回退与式 (24) 的掩码保证"本轮未被任何客户端训练的实体行"不被误更新——这是动态参与拓扑下结果可信的前提，任何新聚合变体（如迟交感知聚合）都必须保持这两条性质。
+
+### C. 与 IoA 叙事的接口
+
+- 客户端 = 智能体/智能体群组；其局部知识子图 = 智能体掌握的知识（不要把 KG 实体说成智能体）。
+- 边缘聚合 = 区域语义模型融合；云端 = 全局共享认知模型。
+- 掉线 = 智能体知识缺席本轮；SnF 迟交 = 知识延迟到达。推荐术语：shared semantic model / hierarchical semantic model aggregation，避免把参数收敛直接称为"共识"。
