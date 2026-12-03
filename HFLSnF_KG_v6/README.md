@@ -38,21 +38,29 @@ python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
 
 ## Metro 与 YAGO3-10 三方法对照
 
-`metro_yago3_10` 批次依次运行 HFLSnF、HFLnoSnF 和 FLnoSnF。三组沿用 256 复数维批次的训练配方及各自的 Metro 冻结调度。训练集使用 V5 图语义方法划分为 37 个客户端，以关系名为语义域，同一关系和头实体的训练三元组作为不可拆分的数据包。三组共用同一个划分，使用种子 42、8 次重启，最大负载相对偏差控制在 5% 以内。
+`metro_yago3_10_100round` 批次按 FLnoSnF、HFLnoSnF、HFLSnF 的顺序各运行 100 轮。三组沿用 256 复数维训练配方，分别回放原 Metro 冻结调度的前 100 轮，每种方法均覆盖全部 37 个客户端。训练集使用 V5 图语义方法，以关系名为语义域，同一关系和头实体的训练三元组作为不可拆分的数据包。三组共用同一个划分，使用种子 42、8 次重启，最大负载相对偏差控制在 5% 以内。
 
 数据随 V6 同步，位于 `data/YAGO3-10/`。该批保留工作区原始版本的分割、三元组顺序和编号，共 123,183 个候选实体、37 个关系和 1,079,040 条训练事实。与 RotatE 作者发布的词典相比，本地版本多 1 个实体。[RotatE 作者发布的实体词典](https://raw.githubusercontent.com/DeepGraphLearning/KnowledgeGraphEmbedding/master/data/YAGO3-10/entities.dict)
 
-从工程父目录启动三组训练。训练入口会自动预检，也可先单独在 CPU 上执行 `validate --suite metro_yago3_10`。
+从工程父目录启动三组训练。训练入口会自动预检，也可先单独在 CPU 上执行 `validate --suite metro_yago3_10_100round`。
 
 ```bash
-python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10_100round
 ```
 
-终端打印的批次目录位于 `HFLSnF_KG_v6/results/metro_yago3_10/`。中断后传入同一目录恢复。每轮从 5,000 条验证事实中用相同的固定样本验证 4,096 条，各组按验证 MRR 选择最佳轮次。训练后对每组最佳检查点执行 5,000 条测试事实的全量过滤排名，每组共 10,000 个头尾查询。
+终端打印的新批次目录位于 `HFLSnF_KG_v6/results/metro_yago3_10_100round/`。原 `metro_yago3_10` 的 150 轮批次仍可传入原目录续训，新批次从第 1 轮开始。每轮从 5,000 条验证事实中用相同的固定样本验证 4,096 条，各组按验证 MRR 选择最佳轮次。训练后对每组最佳检查点执行 5,000 条测试事实的全量过滤排名，每组共 10,000 个头尾查询。
 
 ```bash
 python -u -m HFLSnF_KG_v6.run_rotate train --resume "<批次目录>"
 python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
+```
+
+`metrics.csv` 的 `train_and_aggregate_seconds` 和 `validation_seconds` 分别记录本地训练及聚合、全实体验证的耗时，可用于定位这批实验的主要耗时。
+
+单独的 `metro_yago3_10_hflsnf_gamma24` 批次从头训练 HFLSnF 100 轮。相对上面的 100 轮 HFLSnF 场景，唯一训练参数变化是 `gamma` 从 9 改为 24。结果保存在 `results/metro_yago3_10_hflsnf_gamma24/`，续训和独立评测使用该批次自己的目录。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10_hflsnf_gamma24
 ```
 
 ## OPEN 与 WN18RR 的两批对照

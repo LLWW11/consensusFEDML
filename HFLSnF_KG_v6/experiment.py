@@ -21,7 +21,12 @@ RESUMABLE_SUITE = "dim256_neg256"
 OPEN_LOCAL_EPOCH1_SUITE = "open_local_epoch1"
 OPEN_RANDOM_CLIENTS_SUITE = "open_random_clients"
 METRO_YAGO3_10_SUITE = "metro_yago3_10"
-RESUMABLE_SUITES = (RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, METRO_YAGO3_10_SUITE)
+METRO_YAGO3_10_100ROUND_SUITE = "metro_yago3_10_100round"
+METRO_YAGO3_10_GAMMA24_SUITE = "metro_yago3_10_hflsnf_gamma24"
+RESUMABLE_SUITES = (
+    RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE,
+    METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_GAMMA24_SUITE,
+)
 CASE_NAMES = ("metro-fb15k237", "open-wn18rr")
 SUITE_CASES = {
     BASELINE_SUITE: CASE_NAMES,
@@ -39,6 +44,12 @@ SUITE_CASES = {
     METRO_YAGO3_10_SUITE: tuple(
         "metro-yago3-10-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
     ),
+    # 旧批次清单绑定了原场景名、顺序和轮数，缩短训练时使用独立场景。
+    METRO_YAGO3_10_100ROUND_SUITE: tuple(
+        "metro-yago3-10-100r-" + method for method in ("flnosnf", "hflnosnf", "hflsnf")
+    ),
+    # 独立场景名将 gamma 对照的清单和检查点绑定到自己的训练配方。
+    METRO_YAGO3_10_GAMMA24_SUITE: ("metro-yago3-10-100r-hflsnf-gamma24",),
 }
 SUITE_CONFIGS = {
     BASELINE_SUITE: PACKAGE_DIR / "configs" / "rotate_hflsnf_seed42_150round",
@@ -46,6 +57,8 @@ SUITE_CONFIGS = {
     OPEN_LOCAL_EPOCH1_SUITE: PACKAGE_DIR / "configs" / "rotate_open_local_epoch1_seed42_150round",
     OPEN_RANDOM_CLIENTS_SUITE: PACKAGE_DIR / "configs" / "rotate_open_random_clients_seed42_150round",
     METRO_YAGO3_10_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_150round",
+    METRO_YAGO3_10_100ROUND_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_100round",
+    METRO_YAGO3_10_GAMMA24_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_hflsnf_gamma24_seed42_100round",
 }
 TRAIN_FILTER = "train"
 VALIDATION_FILTER = "train+valid"

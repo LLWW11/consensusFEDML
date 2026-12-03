@@ -15,9 +15,10 @@ from HFLSnF_KG_v6.batch import load_batch_manifest, lock_batch, run_batch
 from HFLSnF_KG_v6.core.result_writer import ExperimentResultWriter
 from HFLSnF_KG_v6.core.topology import RoundTopology
 from HFLSnF_KG_v6.experiment import (
-    METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
+    METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE,
+    OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
     PreparedExperiment, audit_schedule, load_case, load_recipe, prepare_case,
-    random_client_topologies,
+    random_client_topologies, schedule_record,
 )
 from HFLSnF_KG_v6.run_rotate import main
 from HFLSnF_KG_v6.tasks.kge.data import load_frozen_dataset
@@ -60,9 +61,38 @@ class RotateBatchTests(unittest.TestCase):
                 domain_extractor="relation_name", partition_hash=case.partition_hash,
             ))
 
+    def test_metro_yago3_10_100_round_uses_frozen_schedule_prefixes(self):
+        """核对新执行顺序、训练配方、逐轮调度及全部客户端覆盖。"""
+        original_recipe = load_recipe(METRO_YAGO3_10_SUITE)
+        recipe = load_recipe(METRO_YAGO3_10_100ROUND_SUITE)
+        self.assertEqual(original_recipe.rounds, 150)
+        self.assertEqual(recipe, replace(original_recipe, rounds=100))
+        cases = [load_case(name) for name in SUITE_CASES[METRO_YAGO3_10_100ROUND_SUITE]]
+        self.assertEqual([case.method for case in cases], ["FLnoSnF", "HFLnoSnF", "HFLSnF"])
+        for case in cases:
+            with self.subTest(method=case.method):
+                original = load_case(case.name.replace("-100r-", "-"))
+                self.assertNotEqual(case.schedule_hash, original.schedule_hash)
+                self.assertEqual(case, replace(original, name=case.name, schedule_hash=case.schedule_hash))
+                data = SimpleNamespace(
+                    dataset=SimpleNamespace(dataset_name=case.dataset), client_count=case.client_count,
+                    partition_hash=case.partition_hash,
+                    partitions=[SimpleNamespace(client_id=index, triple_count=1)
+                                for index in range(case.client_count)],
+                )
+                prior = prepare_case(original, original_recipe, data)
+                prepared = prepare_case(case, recipe, data)
+                self.assertEqual(prepared.schedule["rounds"], 100)
+                self.assertEqual(len(prepared.schedule["selection_counts"]), 37)
+                self.assertTrue(all(prepared.schedule["selection_counts"].values()))
+                self.assertEqual(
+                    [schedule_record(item) for item in prepared.topologies],
+                    [schedule_record(item) for item in prior.topologies[:100]],
+                )
+
     def test_entry_dispatches_all_cases_in_suite_order(self):
         """统一训练入口在未指定单组时按配置顺序交付整个批次。"""
-        for suite in (RESUMABLE_SUITE, METRO_YAGO3_10_SUITE):
+        for suite in (RESUMABLE_SUITE, METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE):
             with self.subTest(suite=suite), \
                     patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=torch.device("cpu")), \
                     patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=[]) as prepare, \
