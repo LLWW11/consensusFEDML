@@ -36,6 +36,16 @@ python -u -m HFLSnF_KG_v6.run_rotate train --resume "<批次目录>"
 python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
 ```
 
+## Metro 与 WN18RR 三方法对照
+
+`metro_wn18rr` 批次依次运行 HFLSnF、HFLnoSnF 和 FLnoSnF，每组 150 轮。沿用 256 复数维 RotatE、`gamma=9`、种子 42、每个正例 256 个自对抗负例和其余训练配方。三组分别回放原 Metro 调度，共用按关系名和头实体划分的 37 个 WN18RR 客户端分区。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_wn18rr
+```
+
+结果写入 `results/metro_wn18rr/`。使用终端打印的批次目录执行 `train --resume` 或 `evaluate --batch-dir`。
+
 ## Metro 与 YAGO3-10 三方法对照
 
 `metro_yago3_10_100round` 批次按 FLnoSnF、HFLnoSnF、HFLSnF 的顺序各运行 100 轮。三组沿用 256 复数维训练配方，分别回放原 Metro 冻结调度的前 100 轮，每种方法均覆盖全部 37 个客户端。训练集使用 V5 图语义方法，以关系名为语义域，同一关系和头实体的训练三元组作为不可拆分的数据包。三组共用同一个划分，使用种子 42、8 次重启，最大负载相对偏差控制在 5% 以内。
@@ -62,6 +72,14 @@ python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<批次目录>"
 ```bash
 python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10_hflsnf_gamma24
 ```
+
+`metro_yago3_10_gamma24_150round` 批次依次从头训练 HFLSnF、HFLnoSnF 和 FLnoSnF，各 150 轮。相对原 150 轮 `metro_yago3_10` 批次，唯一训练参数变化是 `gamma` 从 9 改为 24。三组继续使用 256 复数维、每个正例 256 个自对抗负例，以及原数据划分和各自的 150 轮调度。
+
+```bash
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10_gamma24_150round
+```
+
+结果写入 `results/metro_yago3_10_gamma24_150round/`。使用终端打印的新批次目录执行 `--resume` 或 `evaluate --batch-dir`。
 
 ## OPEN 与 WN18RR 的两批对照
 

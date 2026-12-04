@@ -15,7 +15,9 @@ from HFLSnF_KG_v6.batch import load_batch_manifest, lock_batch, run_batch
 from HFLSnF_KG_v6.core.result_writer import ExperimentResultWriter
 from HFLSnF_KG_v6.core.topology import RoundTopology
 from HFLSnF_KG_v6.experiment import (
-    METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE,
+    METRO_WN18RR_SUITE,
+    METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_GAMMA24_150ROUND_SUITE,
+    METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE,
     OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
     PreparedExperiment, audit_schedule, load_case, load_recipe, prepare_case,
     random_client_topologies, schedule_record,
@@ -46,6 +48,21 @@ class RotateBatchTests(unittest.TestCase):
         self.assertEqual(len({case.schedule_hash for case in cases}), 6)
         for group in (cases[:3], cases[3:]):
             self.assertEqual(len({case.partition_hash for case in group}), 1)
+
+    def test_metro_wn18rr_uses_original_recipe_and_metro_schedules(self):
+        """核对三种方法复用 Metro 调度并共用 37 客户端 WN18RR 划分。"""
+        self.assertEqual(load_recipe(METRO_WN18RR_SUITE), load_recipe(RESUMABLE_SUITE))
+        cases = [load_case(name) for name in SUITE_CASES[METRO_WN18RR_SUITE]]
+        self.assertEqual([case.method for case in cases], ["HFLSnF", "HFLnoSnF", "FLnoSnF"])
+        self.assertEqual(len({case.partition_hash for case in cases}), 1)
+        for case in cases:
+            metro = load_case(case.name.replace("wn18rr", "fb15k237"))
+            open_case = load_case(case.name.replace("metro-", "open-"))
+            self.assertNotEqual(case.partition_hash, open_case.partition_hash)
+            self.assertEqual(case, replace(
+                metro, name=case.name, dataset=open_case.dataset, data_directory=open_case.data_directory,
+                domain_extractor=open_case.domain_extractor, partition_hash=case.partition_hash,
+            ))
 
     def test_metro_yago3_10_keeps_original_metro_recipe_and_schedules(self):
         """核对三种方法共用 YAGO3-10 划分并继承对应的 Metro 调度。"""
@@ -90,9 +107,23 @@ class RotateBatchTests(unittest.TestCase):
                     [schedule_record(item) for item in prior.topologies[:100]],
                 )
 
+    def test_metro_yago3_10_150_round_gamma24_changes_only_gamma(self):
+        """核对三方法顺序、完整调度合同和唯一训练参数变化。"""
+        control = load_recipe(METRO_YAGO3_10_SUITE)
+        suite = METRO_YAGO3_10_GAMMA24_150ROUND_SUITE
+        self.assertEqual((control.rounds, control.gamma), (150, 9.0))
+        self.assertEqual(load_recipe(suite), replace(control, gamma=24.0))
+        cases = [load_case(name) for name in SUITE_CASES[suite]]
+        self.assertEqual([case.method for case in cases], ["HFLSnF", "HFLnoSnF", "FLnoSnF"])
+        for name, case in zip(SUITE_CASES[METRO_YAGO3_10_SUITE], cases):
+            self.assertEqual(case, replace(load_case(name), name=case.name))
+
     def test_entry_dispatches_all_cases_in_suite_order(self):
         """统一训练入口在未指定单组时按配置顺序交付整个批次。"""
-        for suite in (RESUMABLE_SUITE, METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE):
+        for suite in (
+            RESUMABLE_SUITE, METRO_WN18RR_SUITE, METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE,
+            METRO_YAGO3_10_GAMMA24_150ROUND_SUITE,
+        ):
             with self.subTest(suite=suite), \
                     patch("HFLSnF_KG_v6.run_rotate.cuda_device", return_value=torch.device("cpu")), \
                     patch("HFLSnF_KG_v6.run_rotate.prepare_cases", return_value=[]) as prepare, \
