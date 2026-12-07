@@ -1,0 +1,14 @@
+# Replay the frozen Metro FLnoSnF schedule on the shared 37-client WN18RR partition.
+dataset: wn18rr
+data_directory: data/wn18rr
+network: metro
+topology_file: assets/topologies/metro.mat
+topology_sha256: 116ac43cedaf05c88a0b72cde7457614227db22282b9fb94509c13f2e9b17272
+topology_provenance: v5_metro_frozen_schedule
+client_count: 37
+edge_slots: 0
+domain_extractor: relation_name
+partition_hash: 8e2043dcff6fa134b2a24b4c3cda5b91cab5a665f8781076fe1fa8f1837f171f
+schedule_hash: def543cd55e67e72f9016ae8e81493730a663d3da7a1a9af27c014e7ce2a0151
+architecture: fl
+snf_enabled: false

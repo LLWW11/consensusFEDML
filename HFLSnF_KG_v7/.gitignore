@@ -1,0 +1,6 @@
+!/data/FB15k-237/*.txt
+!/data/FB15k-237/*.json
+!/assets/topologies/metro.mat
+/results/
+__pycache__/
+.pytest_cache/

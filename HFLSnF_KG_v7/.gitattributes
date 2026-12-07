@@ -1,0 +1,3 @@
+data/*/*.txt -text
+data/*/*.json -text
+assets/topologies/*.mat binary

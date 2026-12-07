@@ -1,0 +1,14 @@
+# Replay the first 100 frozen Metro HFLSnF rounds.
+dataset: yago3-10
+data_directory: data/YAGO3-10
+network: metro
+topology_file: assets/topologies/metro.mat
+topology_sha256: 116ac43cedaf05c88a0b72cde7457614227db22282b9fb94509c13f2e9b17272
+topology_provenance: v5_metro_frozen_schedule
+client_count: 37
+edge_slots: 6
+domain_extractor: relation_name
+partition_hash: 8776ccbb7b68984260304195a46e2a6c91a26d12f5ebdb969eb11bc61e2af21f
+schedule_hash: d18390bb28a81783e2769402a5339f659ae218d5e2672895209f73baadbe79f2
+architecture: hfl
+snf_enabled: true
