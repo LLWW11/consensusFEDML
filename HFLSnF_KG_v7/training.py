@@ -191,7 +191,7 @@ def load_progress(path: Path, binding: dict, model: RotatE, hgnn, hgnn_optimizer
 
 
 def train_experiment(prepared: PreparedExperiment, result_dir: Path, device: torch.device,
-                     *, checkpoint_each_round: bool = False) -> dict:
+                     *, checkpoint_each_round: bool = False, capture_factory=None) -> dict:
     """执行对应拓扑的联邦训练，按需从最近一次完整通信轮恢复。"""
     started = perf_counter()
     training = prepared.training
@@ -263,6 +263,10 @@ def train_experiment(prepared: PreparedExperiment, result_dir: Path, device: tor
             probe = calibration.start(round_index, hypergraph, incidence)
             with torch.no_grad():
                 gates = hgnn(hypergraph, incidence)
+            # 诊断批次仅在最后一轮保留原始更新，普通训练不增加缓存。
+            capture = None
+            if capture_factory is not None and round_index == training.rounds - 1:
+                capture = capture_factory(state, incidence, gates)
             hgnn_seconds = perf_counter() - hgnn_started
             edges = []
             weighted_loss = 0.0
@@ -276,6 +280,8 @@ def train_experiment(prepared: PreparedExperiment, result_dir: Path, device: tor
                 ]
                 hgnn_started = perf_counter()
                 for update in updates:
+                    if capture is not None:
+                        capture.record(update)
                     probe.record(update)
                     reweight_entity_counts(update, incidence, gates)
                 hgnn_seconds += perf_counter() - hgnn_started
@@ -293,6 +299,10 @@ def train_experiment(prepared: PreparedExperiment, result_dir: Path, device: tor
                                           training.adversarial_temperature)
             del probe
             ensure_finite_state(hgnn.state_dict())
+            if capture is not None:
+                # 先落盘再提交末轮，便于意外中断时从上一轮重新采集。
+                capture.save(result_dir / "updates.pt", prepared, hgnn, "actual_last_round", device)
+                del capture
             hgnn_seconds += perf_counter() - hgnn_started
             ensure_finite_state(state)
             model.load_state_dict(state)

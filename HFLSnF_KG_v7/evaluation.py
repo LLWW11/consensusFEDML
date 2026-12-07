@@ -58,7 +58,8 @@ def shared_entity_ranks(ranks, triples, degree, client_count):
                            ranks["tail"][(degree[tails] >= 3).numpy()]))
 
 
-def evaluate_checkpoint(result_dir: Path, case: CaseConfig, device: torch.device) -> dict:
+def evaluate_checkpoint(result_dir: Path, case: CaseConfig, device: torch.device,
+                        *, output_dir=None, frozen_degree=None) -> dict:
     """检查训练完成标记、输入和参数后，执行完整的过滤头尾排名。"""
     started = perf_counter()
     training_summary = json.loads((result_dir / "summary.json").read_text(encoding="utf-8"))
@@ -96,7 +97,10 @@ def evaluate_checkpoint(result_dir: Path, case: CaseConfig, device: torch.device
     evaluator = FilteredRankingEvaluator(dataset)
     ranks = evaluator.rank(model, dataset.test_triples, batch_sizes["query"], batch_sizes["candidate"])
     combined = np.concatenate((ranks["head"], ranks["tail"]))
-    degree = bundle["entity_client_degree"]
+    # V6 归档不含度数，配对评估从已核验的同一冻结训练分区恢复。
+    degree = bundle.get("entity_client_degree", frozen_degree)
+    if degree is None or (frozen_degree is not None and not torch.equal(degree, frozen_degree)):
+        raise ValueError("实体度数缺失或与冻结分区不一致")
     if degree.shape != (dataset.num_entities,):
         raise ValueError("检查点的实体客户端度数与全局实体表不匹配")
     shared = shared_entity_ranks(ranks, dataset.test_triples, degree, case.client_count)
@@ -120,8 +124,8 @@ def evaluate_checkpoint(result_dir: Path, case: CaseConfig, device: torch.device
         "device": str(device),
         "elapsed_seconds": perf_counter() - started,
     }
-    output = result_dir / "full_official_evaluation"
-    output.mkdir(exist_ok=True)
+    output = output_dir if output_dir is not None else result_dir / "full_official_evaluation"
+    output.mkdir(parents=True, exist_ok=True)
     write_query_ranks(output / "query_ranks.csv", dataset.test_triples, ranks)
     write_relation_metrics(output / "relation_metrics.csv", dataset, ranks)
     staged_summary = output / "official_evaluation_summary.json.partial"
