@@ -1,5 +1,27 @@
 # 一次统一求解与耗散链路
 
+## 固定 Metro 边缘的配对参考实验
+
+在本目录运行 `run_metro_fixed_reference`。默认使用仓库根目录归档中的拓扑种子，复跑负载 0.4、0.6、0.8 各前十轮。原始基线直接调用 `Topo_opt/HFL_SnF_v5.m`，两种方法共用当轮容量张量，均跳过动态选边。结果保存到 `metro_fixed_util_capacity_aware.mat`，包含逐轮人数、容量张量、分组和实际使用的链路流量。实测参考使用 `run_metro_fixed_reference(1:20)`。
+
+单次最小费用最大流的入口是 `solve_fixed_relay_mcmf`。它先用最短路和接入割容量上界为固定中继预留上云流量，再用一次最小费用最大流在剩余容量上分配客户端。允许客户端接入经云转发、同层先收后发、单人组和候选中继空闲。代表流首次到云即结束，每轮校验接入流和聚合代表流的合计容量。
+
+单独运行 `run_metro_fixed_reference(1:20, [], [], 'archive-quota')` 可复算人数对齐参考，保存到 `metro_fixed_util_capacity_aware_quota.mat`。这个模式使用已知的归档人数作为上限。人数达不到上限时保留实际覆盖。运行 `test_fixed_relay_mcmf` 可验证同层收发、共享瓶颈和人数配额。
+
+## 冻结旧调度后用一次普通最大流重放
+
+`replay_fixed_relay_maxflow` 读取历史每组的上云路径和人数配额。它预扣代表流占用的物理容量，再把每个边缘在原收集层的出口容量设成对应人数。存在可行的历史客户端接入流时，最大流恰好等于配额之和。路径或容量变化时要重新校验，求解结果的 `ExactMatch` 标记表示是否达到配额。
+
+`metro_fixed_util_legacy_plan_replay.mat` 保存三个负载各前十轮的路径、对照结果及容量张量。可复算其中一轮。
+
+```matlab
+a = load('metro_fixed_util_legacy_plan_replay.mat');
+ev = replay_fixed_relay_maxflow(a.capacitySnapshots{1,1}.B, ...
+    a.settings.ClientSet, a.settings.EdgeSet, a.settings.Cloud, a.referencePlans{1,1});
+```
+
+## 单图求解入口
+
 本次是在原有程序上替换 HFL_SnF_v5 所代表的“两阶段整体”。HFL_SnF_v5 不再进行客户端到边缘、边缘到云的两次独立路由，也没有伪聚合重建重算循环。
 
 ## 两种模式
