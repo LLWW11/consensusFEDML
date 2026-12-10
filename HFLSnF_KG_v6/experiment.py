@@ -11,8 +11,9 @@ import yaml
 
 from .core.topology import MatlabTopologyProvider, RoundTopology
 from .tasks.kge.data import file_sha256, load_frozen_dataset
-from .tasks.kge.federated_data import FederatedKnowledgeGraphData
+from .tasks.kge.federated_data import METIS_BALANCED, FederatedKnowledgeGraphData
 from .tasks.kge.graph_semantic_partition import partition_train_triples_by_semantic_domain_graph_local
+from .tasks.kge.metis_partition import load_frozen_metis_partition
 
 
 PACKAGE_DIR = Path(__file__).absolute().parent
@@ -21,13 +22,17 @@ RESUMABLE_SUITE = "dim256_neg256"
 OPEN_LOCAL_EPOCH1_SUITE = "open_local_epoch1"
 OPEN_RANDOM_CLIENTS_SUITE = "open_random_clients"
 METRO_WN18RR_SUITE = "metro_wn18rr"
+METRO_FB15K237_METIS_SUITE = "metro_fb15k237_metis"
+METRO_WN18RR_METIS_SUITE = "metro_wn18rr_metis"
 METRO_YAGO3_10_SUITE = "metro_yago3_10"
+METRO_YAGO3_10_METIS_SUITE = "metro_yago3_10_metis"
 METRO_YAGO3_10_100ROUND_SUITE = "metro_yago3_10_100round"
 METRO_YAGO3_10_GAMMA24_SUITE = "metro_yago3_10_hflsnf_gamma24"
 METRO_YAGO3_10_GAMMA24_150ROUND_SUITE = "metro_yago3_10_gamma24_150round"
 RESUMABLE_SUITES = (
     RESUMABLE_SUITE, OPEN_LOCAL_EPOCH1_SUITE, OPEN_RANDOM_CLIENTS_SUITE, METRO_WN18RR_SUITE,
-    METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_GAMMA24_SUITE,
+    METRO_FB15K237_METIS_SUITE, METRO_WN18RR_METIS_SUITE, METRO_YAGO3_10_SUITE,
+    METRO_YAGO3_10_METIS_SUITE, METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_GAMMA24_SUITE,
     METRO_YAGO3_10_GAMMA24_150ROUND_SUITE,
 )
 CASE_NAMES = ("metro-fb15k237", "open-wn18rr")
@@ -48,8 +53,17 @@ SUITE_CASES = {
     METRO_WN18RR_SUITE: tuple(
         "metro-wn18rr-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
     ),
+    METRO_WN18RR_METIS_SUITE: tuple(
+        "metro-wn18rr-metis-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
+    METRO_FB15K237_METIS_SUITE: tuple(
+        "metro-fb15k237-metis-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
     METRO_YAGO3_10_SUITE: tuple(
         "metro-yago3-10-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
+    ),
+    METRO_YAGO3_10_METIS_SUITE: tuple(
+        "metro-yago3-10-metis-" + method for method in ("hflsnf", "hflnosnf", "flnosnf")
     ),
     # 旧批次清单绑定了原场景名、顺序和轮数，缩短训练时使用独立场景。
     METRO_YAGO3_10_100ROUND_SUITE: tuple(
@@ -67,7 +81,10 @@ SUITE_CONFIGS = {
     OPEN_LOCAL_EPOCH1_SUITE: PACKAGE_DIR / "configs" / "rotate_open_local_epoch1_seed42_150round",
     OPEN_RANDOM_CLIENTS_SUITE: PACKAGE_DIR / "configs" / "rotate_open_random_clients_seed42_150round",
     METRO_WN18RR_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_wn18rr_seed42_150round",
+    METRO_WN18RR_METIS_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_wn18rr_metis_seed42_150round",
+    METRO_FB15K237_METIS_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_fb15k237_metis_seed42_150round",
     METRO_YAGO3_10_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_150round",
+    METRO_YAGO3_10_METIS_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_metis_seed42_150round",
     METRO_YAGO3_10_100ROUND_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_seed42_100round",
     METRO_YAGO3_10_GAMMA24_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_hflsnf_gamma24_seed42_100round",
     METRO_YAGO3_10_GAMMA24_150ROUND_SUITE: PACKAGE_DIR / "configs" / "rotate_metro_yago3_10_gamma24_seed42_150round",
@@ -118,6 +135,8 @@ class CaseConfig:
     architecture: str = "hfl"
     snf_enabled: bool = True
     random_participant_count: Optional[int] = None
+    partition_file: Optional[str] = None
+    partition_file_sha256: Optional[str] = None
 
     @property
     def method(self) -> str:
@@ -162,6 +181,11 @@ class PreparedExperiment:
                 random_participant_count=self.case.random_participant_count,
                 sampling_seed=self.training.seed,
             )
+        if self.case.partition_file is not None:
+            result.update(
+                partition_strategy=self.federated_data.partition_strategy,
+                partition_file_sha256=self.case.partition_file_sha256,
+            )
         return result
 
     def binding(self) -> dict:
@@ -170,6 +194,9 @@ class PreparedExperiment:
         # 历史 MAT 批次的清单和已提交检查点保持原有配置字段。
         if self.case.random_participant_count is None:
             config.pop("random_participant_count")
+        if self.case.partition_file is None:
+            config.pop("partition_file")
+            config.pop("partition_file_sha256")
         return {"case": config, "training": asdict(self.training), "audit": self.audit()}
 
 
@@ -267,6 +294,8 @@ def _mat_topologies(case: CaseConfig, training: TrainingConfig) -> tuple:
 
 def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnowledgeGraphData = None) -> PreparedExperiment:
     """校验数据分区和逐轮调度的冻结指纹。"""
+    if (case.partition_file is None) != (case.partition_file_sha256 is None):
+        raise ValueError("冻结分区文件和文件 SHA-256 必须同时配置")
     if case.architecture == "fl" and (case.snf_enabled or case.edge_slots != 0):
         raise ValueError("平层配置必须关闭存储转发，物理边缘槽位为零")
     if case.random_participant_count is None:
@@ -289,13 +318,26 @@ def prepare_case(case: CaseConfig, training: TrainingConfig, data: FederatedKnow
             "physical_feasibility_validated": False,
         }
     if data is None:
-        dataset = load_frozen_dataset(case.dataset, PACKAGE_DIR / case.data_directory)
-        data = partition_train_triples_by_semantic_domain_graph_local(
-            dataset, case.client_count, training.seed, training.partition_load_tolerance,
-            training.partition_search_restarts, case.domain_extractor,
-        )
+        directory = PACKAGE_DIR / case.data_directory
+        dataset = load_frozen_dataset(case.dataset, directory)
+        if case.partition_file is None:
+            data = partition_train_triples_by_semantic_domain_graph_local(
+                dataset, case.client_count, training.seed, training.partition_load_tolerance,
+                training.partition_search_restarts, case.domain_extractor,
+            )
+        else:
+            data = load_frozen_metis_partition(
+                PACKAGE_DIR / case.partition_file, case.partition_file_sha256,
+                dataset, file_sha256(directory / "input_manifest.json"),
+                case.client_count, training.seed, training.partition_load_tolerance, case.domain_extractor,
+            )
     if data.dataset.dataset_name != case.dataset or data.client_count != case.client_count:
         raise ValueError("场景和客户端分区的数据集或规模不一致")
+    if case.partition_file is not None and (
+        data.partition_strategy != METIS_BALANCED
+        or data.partition_metadata["partition_file_sha256"] != case.partition_file_sha256
+    ):
+        raise ValueError("场景和客户端分区的冻结文件不一致")
     schedule = audit_schedule(topologies, data.partitions)
     if data.partition_hash != case.partition_hash or schedule["schedule_hash"] != case.schedule_hash:
         raise ValueError(
@@ -311,7 +353,10 @@ def prepare_cases(names: Tuple[str, ...], training: TrainingConfig):
     partitions = {}
     for name in names:
         case = load_case(name)
-        key = (case.dataset, case.data_directory, case.client_count, case.domain_extractor, case.partition_hash)
+        key = (
+            case.dataset, case.data_directory, case.client_count, case.domain_extractor,
+            case.partition_hash, case.partition_file, case.partition_file_sha256,
+        )
         prepared = prepare_case(case, training, partitions.get(key))
         partitions[key] = prepared.federated_data
         yield prepared

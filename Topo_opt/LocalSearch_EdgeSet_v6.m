@@ -1,5 +1,6 @@
 function [OptimEdgeSet,optim_client_num] = LocalSearch_EdgeSet_v6(TSML_BdwMat, adj_mat, Cloud, ClientSet,...
-    num_of_nodes, num_layers, MinHop, MaxHop, TargetHop)
+    num_of_nodes, num_layers, MinHop, MaxHop, TargetHop, objMode, includeAggTime)
+% 可选参数 objMode / includeAggTime 直接透传给 OptimObj，缺省时保持原有 combine 目标与含聚合时间的行为。
 % clc;clear;
 %
 % TopoOption = 'Metro';
@@ -19,6 +20,13 @@ function [OptimEdgeSet,optim_client_num] = LocalSearch_EdgeSet_v6(TSML_BdwMat, a
 %     num_of_nodes, num_layers, num_wave, percent);
 % ClientSet = 1:num_of_nodes;
 % ClientSet(Cloud) = [];
+
+if nargin < 10 || isempty(objMode)
+    objMode = 'combine';
+end
+if nargin < 11 || isempty(includeAggTime)
+    includeAggTime = true;
+end
 
 [CandidateEdgeSet, InitialEdgeSet, ~] = Gen_Candidate_EdgeSet(adj_mat, Cloud, num_of_nodes, MinHop, MaxHop, TargetHop);
 
@@ -48,7 +56,7 @@ round = 1;
 
 
 % optim_obj_current = current_client_num + gamma/current_time_total_;
-optim_obj_current = OptimObj(group_num_HFLSnF,current_client_num,gamma,max_layer);
+optim_obj_current = OptimObj(group_num_HFLSnF,current_client_num,gamma,max_layer,objMode,includeAggTime);
 % optim_obj_pre = pre_t;
 % optim_obj_pre = pre_client_num + gamma/pre_t;
 optim_obj_pre = -inf;
@@ -64,7 +72,7 @@ while (optim_obj_pre < optim_obj_current) || last_round == 1
         new_edge = LeftoverEdgeSet_open(i);
         TempEdgeSet = [CurrentEdgeSet, new_edge];
         [temp_group_num, temp_client_num, temp_max_layer, ~] = HFL_SnF_v5(TSML_BdwMat, ClientSet, TempEdgeSet, Cloud,num_of_nodes, num_layers);
-        optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer);
+        optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer,objMode,includeAggTime);
         if optim_obj_temp > optim_obj_current
             % if optim_obj_temp < optim_obj_current && sum(temp_client_num) >= current_client_num
             indx_emptyedge2 = find(temp_client_num == 0);            % delete edges without any clients
@@ -93,7 +101,7 @@ while (optim_obj_pre < optim_obj_current) || last_round == 1
             TempEdgeSet(i) = LeftoverEdgeSet_swap(j);
             [temp_group_num, temp_client_num, temp_max_layer, ~] = HFL_SnF_v5(TSML_BdwMat, ClientSet, TempEdgeSet, Cloud,...
                 num_of_nodes, num_layers);
-            optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer);
+            optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer,objMode,includeAggTime);
             if optim_obj_temp > optim_obj_current
                 % if optim_obj_temp < optim_obj_current && sum(temp_client_num) >= current_client_num
                 indx_emptyedge2 = find(temp_client_num == 0);                % delete edges without any clients
@@ -129,7 +137,7 @@ while (optim_obj_pre < optim_obj_current) || last_round == 1
         end
         [temp_group_num, temp_client_num, temp_max_layer, ~] = HFL_SnF_v5(TSML_BdwMat, ClientSet, TempEdgeSet, Cloud,...
             num_of_nodes, num_layers);
-        optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer);
+        optim_obj_temp = OptimObj(temp_group_num, temp_client_num, gamma, temp_max_layer,objMode,includeAggTime);
         if optim_obj_temp > optim_obj_current
             % if optim_obj_temp < optim_obj_current && sum(temp_client_num) >= current_client_num
             indx_emptyedge2 = find(temp_client_num == 0);            % delete edges without any clients

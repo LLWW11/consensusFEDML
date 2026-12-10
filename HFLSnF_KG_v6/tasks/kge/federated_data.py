@@ -15,6 +15,7 @@ from .data import KnowledgeGraphDataset
 SEMANTIC_DOMAIN_GRAPH_LOCAL_BALANCED = (
     "semantic_domain_graph_local_balanced"
 )
+METIS_BALANCED = "metis_balanced"
 
 
 @dataclass(frozen=True)
@@ -117,8 +118,8 @@ class FederatedKnowledgeGraphData:
         if not self.partitions:
             raise ValueError("联邦知识图谱至少需要一个客户端分区")
         normalized_strategy = str(self.partition_strategy).strip().lower()
-        if normalized_strategy != SEMANTIC_DOMAIN_GRAPH_LOCAL_BALANCED:
-            raise ValueError("第六版使用图语义客户端划分")
+        if normalized_strategy not in (SEMANTIC_DOMAIN_GRAPH_LOCAL_BALANCED, METIS_BALANCED):
+            raise ValueError("未知的第六版客户端划分策略")
         if normalized_strategy != self.partition_strategy:
             raise ValueError("客户端划分策略必须使用规范化小写名称")
         client_ids = [int(partition.client_id) for partition in self.partitions]
@@ -135,7 +136,9 @@ class FederatedKnowledgeGraphData:
             raise ValueError("客户端分区没有完整覆盖训练三元组")
 
         if not isinstance(self.partition_metadata, dict):
-            raise ValueError("图语义划分缺少分区元数据")
+            raise ValueError("客户端划分缺少分区元数据")
+        if normalized_strategy == METIS_BALANCED:
+            return
         required_fields = (
             "domain_extractor",
             "client_primary_domains",

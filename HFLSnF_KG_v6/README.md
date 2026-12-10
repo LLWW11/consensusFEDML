@@ -46,6 +46,54 @@ python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_wn18rr
 
 结果写入 `results/metro_wn18rr/`。使用终端打印的批次目录执行 `train --resume` 或 `evaluate --batch-dir`。
 
+### Metro + WN18RR 的 METIS 对照
+
+`metro_wn18rr_metis` 与原 `metro_wn18rr` 使用相同的 150 轮 RotatE 配方和三份 Metro 调度，运行顺序为 HFLSnF、HFLnoSnF、FLnoSnF。三组读取同一份冻结分区 `assets/partitions/metro_wn18rr_metis_seed42.json`。同步 `HFLSnF_KG_v6` 代码、新批次配置及该文件后，可直接使用原 V6 CUDA 环境。PyMetis 仅在重新生成分区时使用。
+
+已部署原 V6 时，按原相对路径同步 `experiment.py`、`metro_metis.py`、`metro_wn18rr_metis.py`、`tasks/kge/` 下的 `federated_data.py`、`graph_semantic_partition.py` 与 `metis_partition.py`，以及整个 `configs/rotate_metro_wn18rr_metis_seed42_150round/` 和文件 `assets/partitions/metro_wn18rr_metis_seed42.json`。
+
+从包含 `HFLSnF_KG_v6` 的仓库根目录运行：
+
+```bash
+python -m HFLSnF_KG_v6.run_rotate validate --suite metro_wn18rr_metis
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_wn18rr_metis
+python -u -m HFLSnF_KG_v6.run_rotate evaluate --batch-dir "<训练打印的批次目录>"
+```
+
+训练输出写入 `results/metro_wn18rr_metis/`，中断后可用 `train --resume "<批次目录>"` 继续。正式测试使用独立入口输出 filtered MRR、Hits@K 和分关系指标。可复用原 Metro + WN18RR 批次的最佳检查点做同口径测试，然后比较各方法的结果，以及两种分区各自的 HFLSnF 与 HFLnoSnF 差值。
+
+METIS 只使用冻结训练集建无向实体图，训练阶段仍使用原始三元组。种子固定为 42，跨块三元组各归一个端点块，各客户端实际包含 2,282 至 2,365 条三元组。以下命令可在 CPU 上重建离线对照，逐轮列出调度客户端的实体、关系和每个本地周期的正样本覆盖。
+
+```bash
+python -m HFLSnF_KG_v6.metro_wn18rr_metis compare --output HFLSnF_KG_v6/results/metro_wn18rr_metis/offline_comparison.json
+```
+
+需复验分区生成过程时，在带 PyMetis 2025.2.2 的环境中运行 `python -m HFLSnF_KG_v6.metro_wn18rr_metis freeze --output <新文件.json>`，再核对生成文件与随代码分发的分区的 SHA-256。
+
+### Metro + FB15k-237 和 YAGO3-10 的 METIS 对照
+
+两个批次各运行 HFLSnF、HFLnoSnF、FLnoSnF。这三组共用对应数据集的 37 客户端冻结分区，逐组沿用原 Metro 调度。两批均为种子 42、150 轮、256 复数维 RotatE。FB15k-237 使用 `gamma=9`，对照 `dim256_neg256` 的 Metro 三组。YAGO3-10 使用 `gamma=24`，对照已有的 `metro_yago3_10_gamma24_150round` 三组。
+
+已部署 WN18RR METIS 首版时，同步 `experiment.py`、`metro_metis.py`、`metro_wn18rr_metis.py`、`tasks/kge/metis_partition.py`、`tasks/kge/graph_semantic_partition.py` 和以下配置、资产。CUDA 服务器直接读取冻结分区。
+
+| 批次 | 配置目录 | 冻结分区 |
+| --- | --- | --- |
+| `metro_fb15k237_metis` | `configs/rotate_metro_fb15k237_metis_seed42_150round/` | `assets/partitions/metro_fb15k237_metis_seed42.json` |
+| `metro_yago3_10_metis` | `configs/rotate_metro_yago3_10_metis_seed42_150round/` | `assets/partitions/metro_yago3_10_metis_seed42.json` |
+
+FB15k-237 每客户端有 7,010 至 7,366 条训练三元组。YAGO3-10 的 METIS 初始划分存在一个训练行不足的块，按首版的迁移优先级修复了 27,452 条三元组，最终每客户端有 27,706 至 29,204 条。两批的最终训练行分配均满足 5% 负载偏差上限。
+
+从包含 `HFLSnF_KG_v6` 的仓库根目录运行：
+
+```bash
+python -m HFLSnF_KG_v6.run_rotate validate --suite metro_fb15k237_metis
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_fb15k237_metis
+python -m HFLSnF_KG_v6.run_rotate validate --suite metro_yago3_10_metis
+python -u -m HFLSnF_KG_v6.run_rotate train --suite metro_yago3_10_metis
+```
+
+结果写入 `results/<批次名>/`。用终端打印的批次目录执行 `train --resume "<批次目录>"` 或 `evaluate --batch-dir "<批次目录>"`。可运行 `python -m HFLSnF_KG_v6.metro_metis compare --suite <批次名> --output <对照.json>` 生成原分区与 METIS 的逐轮离线对照。
+
 ## Metro 与 YAGO3-10 三方法对照
 
 `metro_yago3_10_100round` 批次按 FLnoSnF、HFLnoSnF、HFLSnF 的顺序各运行 100 轮。三组沿用 256 复数维训练配方，分别回放原 Metro 冻结调度的前 100 轮，每种方法均覆盖全部 37 个客户端。训练集使用 V5 图语义方法，以关系名为语义域，同一关系和头实体的训练三元组作为不可拆分的数据包。三组共用同一个划分，使用种子 42、8 次重启，最大负载相对偏差控制在 5% 以内。

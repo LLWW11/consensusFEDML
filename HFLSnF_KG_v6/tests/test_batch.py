@@ -15,7 +15,8 @@ from HFLSnF_KG_v6.batch import load_batch_manifest, lock_batch, run_batch
 from HFLSnF_KG_v6.core.result_writer import ExperimentResultWriter
 from HFLSnF_KG_v6.core.topology import RoundTopology
 from HFLSnF_KG_v6.experiment import (
-    METRO_WN18RR_SUITE,
+    METRO_FB15K237_METIS_SUITE, METRO_WN18RR_METIS_SUITE, METRO_WN18RR_SUITE,
+    METRO_YAGO3_10_METIS_SUITE,
     METRO_YAGO3_10_100ROUND_SUITE, METRO_YAGO3_10_GAMMA24_150ROUND_SUITE,
     METRO_YAGO3_10_SUITE, OPEN_LOCAL_EPOCH1_SUITE,
     OPEN_RANDOM_CLIENTS_SUITE, RESUMABLE_SUITE, SUITE_CASES,
@@ -121,7 +122,9 @@ class RotateBatchTests(unittest.TestCase):
     def test_entry_dispatches_all_cases_in_suite_order(self):
         """统一训练入口在未指定单组时按配置顺序交付整个批次。"""
         for suite in (
-            RESUMABLE_SUITE, METRO_WN18RR_SUITE, METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE,
+            RESUMABLE_SUITE, METRO_WN18RR_SUITE, METRO_WN18RR_METIS_SUITE,
+            METRO_FB15K237_METIS_SUITE, METRO_YAGO3_10_METIS_SUITE,
+            METRO_YAGO3_10_SUITE, METRO_YAGO3_10_100ROUND_SUITE,
             METRO_YAGO3_10_GAMMA24_150ROUND_SUITE,
         ):
             with self.subTest(suite=suite), \

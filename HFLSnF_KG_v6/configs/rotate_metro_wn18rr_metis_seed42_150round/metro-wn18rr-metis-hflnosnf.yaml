@@ -1,0 +1,16 @@
+# Replay the original Metro schedule with the frozen WN18RR METIS partition.
+dataset: wn18rr
+data_directory: data/wn18rr
+network: metro
+topology_file: assets/topologies/metro.mat
+topology_sha256: 116ac43cedaf05c88a0b72cde7457614227db22282b9fb94509c13f2e9b17272
+topology_provenance: v5_metro_frozen_schedule
+client_count: 37
+edge_slots: 6
+domain_extractor: relation_name
+partition_file: assets/partitions/metro_wn18rr_metis_seed42.json
+partition_file_sha256: f511cf9528480b0f83ea3ca160e508399f369b965657ccd52a623480c808e07b
+partition_hash: 5c953d8b5a775d9f3eba7b6666e9b36bf123bb8521af991b6b5e0c2e1d23cecd
+schedule_hash: 0c7b70472476933389e1b8347a1583dbb0c847ae74a6469704a8cf09d025cabc
+architecture: hfl
+snf_enabled: false

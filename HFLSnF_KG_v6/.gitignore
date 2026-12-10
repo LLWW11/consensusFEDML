@@ -6,6 +6,9 @@
 !/data/YAGO3-10/*.json
 !/assets/topologies/*.mat
 !/assets/topologies/open.audit.json
+!/assets/partitions/metro_wn18rr_metis_seed42.json
+!/assets/partitions/metro_fb15k237_metis_seed42.json
+!/assets/partitions/metro_yago3_10_metis_seed42.json
 /results/
 __pycache__/
 .pytest_cache/

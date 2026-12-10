@@ -373,12 +373,13 @@ def _largest_component_fraction(triples: torch.Tensor) -> float:
     parents: Dict[int, int] = {}
 
     def find(value: int) -> int:
-        """查找并压缩并查集中的实体根节点。"""
+        """迭代压缩到根节点，支持大图中的长父链。"""
 
         parents.setdefault(value, value)
-        if parents[value] != value:
-            parents[value] = find(parents[value])
-        return parents[value]
+        while parents[value] != value:
+            parents[value] = parents[parents[value]]
+            value = parents[value]
+        return value
 
     def union(left: int, right: int) -> None:
         """合并一条三元组边两端实体所在的集合。"""
@@ -415,12 +416,12 @@ def _js_divergence(left: np.ndarray, right: np.ndarray) -> float:
 def semantic_graph_statistics(
     dataset: KnowledgeGraphDataset,
     partitions: Sequence[KnowledgeGraphClientPartition],
-    primary_domains: Sequence[str],
+    primary_domains: Optional[Sequence[str]],
     domain_extractor=None,
 ) -> Dict[str, object]:
     """汇总语义纯度、关系异构性和局部图结构指标。"""
 
-    if len(partitions) != len(primary_domains):
+    if primary_domains is not None and len(partitions) != len(primary_domains):
         raise ValueError("主域数量必须与客户端分区数量一致")
     domain_by_relation = relation_domains(dataset, domain_extractor)
     global_relation_counts = torch.bincount(
@@ -438,7 +439,7 @@ def semantic_graph_statistics(
     lcc_values = []
     local_entity_occurrences = 0
     total_triples = 0
-    for partition, primary_domain in zip(partitions, primary_domains):
+    for index, partition in enumerate(partitions):
         domains = [
             domain_by_relation[int(relation_id)]
             for relation_id in partition.train_triples[:, 1].tolist()
@@ -449,7 +450,6 @@ def semantic_graph_statistics(
             counts.items(),
             key=lambda item: (-item[1], item[0]),
         )[0]
-        primary_count = int(counts.get(str(primary_domain), 0))
         probabilities = np.asarray(
             [float(value) / float(triple_count) for value in counts.values()],
             dtype=np.float64,
@@ -471,40 +471,35 @@ def semantic_graph_statistics(
         )
         lcc_fraction = _largest_component_fraction(partition.train_triples)
         total_dominant += int(dominant_count)
-        total_primary += primary_count
         total_triples += triple_count
         local_entity_occurrences += int(partition.entity_ids.numel())
         entropy_values.append(entropy)
         js_values.append(js_value)
         lcc_values.append(lcc_fraction)
-        client_rows.append(
-            {
-                "client_id": int(partition.client_id),
-                "primary_domain": str(primary_domain),
-                "dominant_domain": str(dominant_domain),
-                "dominant_domain_purity": (
-                    float(dominant_count) / float(triple_count)
-                ),
-                "primary_domain_fraction": (
-                    float(primary_count) / float(triple_count)
-                ),
-                "domain_count": len(counts),
-                "normalized_domain_entropy": entropy,
-                "relation_js_divergence": js_value,
-                "local_entity_reuse_ratio": (
-                    2.0 * float(triple_count)
-                    / float(partition.entity_ids.numel())
-                ),
-                "largest_component_entity_fraction": lcc_fraction,
-            }
-        )
-    return {
+        client_row = {
+            "client_id": int(partition.client_id),
+            "dominant_domain": str(dominant_domain),
+            "dominant_domain_purity": float(dominant_count) / float(triple_count),
+            "domain_count": len(counts),
+            "normalized_domain_entropy": entropy,
+            "relation_js_divergence": js_value,
+            "local_entity_reuse_ratio": 2.0 * float(triple_count) / float(partition.entity_ids.numel()),
+            "largest_component_entity_fraction": lcc_fraction,
+        }
+        # 只有带主域配额的划分才有指定主域及对应得分。
+        if primary_domains is not None:
+            primary_domain = str(primary_domains[index])
+            primary_count = int(counts.get(primary_domain, 0))
+            total_primary += primary_count
+            client_row.update(
+                primary_domain=primary_domain,
+                primary_domain_fraction=float(primary_count) / float(triple_count),
+            )
+        client_rows.append(client_row)
+    summary = {
         "semantic_domain_count": len(set(domain_by_relation.values())),
         "triple_weighted_dominant_domain_purity": (
             float(total_dominant) / float(total_triples)
-        ),
-        "triple_weighted_primary_domain_fraction": (
-            float(total_primary) / float(total_triples)
         ),
         "mean_normalized_domain_entropy": float(np.mean(entropy_values)),
         "mean_relation_js_divergence": float(np.mean(js_values)),
@@ -515,6 +510,9 @@ def semantic_graph_statistics(
         "mean_largest_component_entity_fraction": float(np.mean(lcc_values)),
         "semantic_clients": client_rows,
     }
+    if primary_domains is not None:
+        summary["triple_weighted_primary_domain_fraction"] = float(total_primary) / float(total_triples)
+    return summary
 
 
 def _partition_candidate(

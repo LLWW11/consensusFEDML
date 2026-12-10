@@ -3,12 +3,15 @@ function [group_num_HFLSnF, client_num_HFLSnF, max_layer, actual_c2e_map, DynEdg
      group_num_HFLnoSnF, client_num_HFLnoSnF, max_layer_HFLnoSnF, actual_c2e_map_HFLnoSnF, ...
      DynEdgeSet_HFLnoSnF, topology_sampling_info] = varParaHFL_TSMLG_v10(TopoOption, ...
     num_layers, num_of_nodes, num_wave, util, EdgeSet_fixed, Cloud, mean_time_interval, ...
-    duration, topology_seed, variance_control_mode, isControl, varAlpha)
+    duration, topology_seed, variance_control_mode, isControl, varAlpha, objMode, includeAggTime)
 %VARPARAHFL_TSMLG_V10 在同一动态拓扑上计算 FL/HFL 与 SnF/noSnF 对照。
 %   topology_seed 用于保证每个 (epoch, util) 网络快照可重复。返回的第 1 项策略
 %   表示动态选边，第 3 项策略表示固定边缘集合。variance_control_mode 可取
 %   legacy 或 paired_exact。isControl 和 varAlpha 控制拓扑链路容量方差，
 %   省略新增参数时不执行方差收缩，保证旧调用行为不变。
+%   objMode / includeAggTime 透传给 LocalSearch_EdgeSet_v6 与 OptimObj：
+%   objMode 缺省 'combine'，可取 'clientonly'（只看参与人数）、'timeonly'；
+%   includeAggTime 缺省 true，置 false 时优化目标中的时间不含聚合时间。
 
 if nargin < 11 || isempty(variance_control_mode)
     variance_control_mode = 'legacy';
@@ -18,6 +21,12 @@ if nargin < 12 || isempty(isControl)
 end
 if nargin < 13 || isempty(varAlpha)
     varAlpha = 1;
+end
+if nargin < 14 || isempty(objMode)
+    objMode = 'combine';
+end
+if nargin < 15 || isempty(includeAggTime)
+    includeAggTime = true;
 end
 
 if nargin >= 10 && ~isempty(topology_seed)
@@ -94,7 +103,7 @@ num_layers_HFLnoSnF = 1;
 % Baseline 4: HFL without SnF with Los Dyn Edge Election
 num_layers_HFLnoSnF_los = 1;
 [OptimEdgeSet_HFLnoSnF,~] = LocalSearch_EdgeSet_v6(total_TSML_BdwMat, adj_mat, Cloud, ClientSet,...
-    num_of_nodes, num_layers_HFLnoSnF, MinHop, MaxHop, TargetHop);
+    num_of_nodes, num_layers_HFLnoSnF, MinHop, MaxHop, TargetHop, objMode, includeAggTime);
 [group_num_HFLnoSnF_los, client_num_HFLnoSnF_los, ...
     max_layer_HFLnoSnF_los, actual_c2e_map_HFLnoSnF_los] = HFL_SnF_v5( ...
     total_TSML_BdwMat, ClientSet, OptimEdgeSet_HFLnoSnF, Cloud,...
@@ -110,7 +119,7 @@ num_layers_HFLnoSnF_los = 1;
 %% 记得改一下这里的搜索方案
 % HFL-SnF with Los Dyn Edge Election
 [OptimEdgeSet_HFLSnF,~] = LocalSearch_EdgeSet_v6(total_TSML_BdwMat, adj_mat, Cloud, ClientSet,...
-    num_of_nodes, num_layers, MinHop, MaxHop, TargetHop);
+    num_of_nodes, num_layers, MinHop, MaxHop, TargetHop, objMode, includeAggTime);
 [group_num_HFLSnF_los, client_num_HFLSnF_los, ...
     max_layer_los, actual_c2e_map_los] = HFL_SnF_v5( ...
     total_TSML_BdwMat, ClientSet, OptimEdgeSet_HFLSnF, Cloud,...

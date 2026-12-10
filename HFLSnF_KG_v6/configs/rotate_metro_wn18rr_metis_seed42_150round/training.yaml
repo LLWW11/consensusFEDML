@@ -1,0 +1,18 @@
+# Keep the existing 150-round, 256-complex-dimension RotatE training recipe.
+seed: 42
+rounds: 150
+embedding_dim: 256
+local_epochs: 3
+batch_size: 1024
+negative_sample_count: 256
+learning_rate: 0.0005
+gamma: 9.0
+adversarial_temperature: 1.0
+partition_load_tolerance: 0.05
+partition_search_restarts: 8
+topology_util: 0.6
+validation_max_triples: 4096
+# Microbatches share one Adam step and the original batch's loss normalization.
+gradient_query_chunk: 128
+query_batch_size: 64
+candidate_batch_size: 2048

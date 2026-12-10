@@ -1,0 +1,16 @@
+# Replay the original Metro schedule with the dataset's frozen METIS partition.
+dataset: fb15k-237
+data_directory: data/FB15k-237
+network: metro
+topology_file: assets/topologies/metro.mat
+topology_sha256: 116ac43cedaf05c88a0b72cde7457614227db22282b9fb94509c13f2e9b17272
+topology_provenance: v5_metro_frozen_schedule
+client_count: 37
+edge_slots: 6
+domain_extractor: freebase_top_level
+partition_file: assets/partitions/metro_fb15k237_metis_seed42.json
+partition_file_sha256: c043da906dc6a3789aca9ff597582ff24e60e37dacdf614a337e586732cf84ef
+partition_hash: 081b4af7d3543d2212be64fae1faf6114030fce369273f680f0a5900db85d6bd
+schedule_hash: 0c7b70472476933389e1b8347a1583dbb0c847ae74a6469704a8cf09d025cabc
+architecture: hfl
+snf_enabled: false

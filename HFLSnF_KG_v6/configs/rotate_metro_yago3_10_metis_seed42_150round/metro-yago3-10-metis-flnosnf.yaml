@@ -1,0 +1,16 @@
+# Replay the original Metro schedule with the dataset's frozen METIS partition.
+dataset: yago3-10
+data_directory: data/YAGO3-10
+network: metro
+topology_file: assets/topologies/metro.mat
+topology_sha256: 116ac43cedaf05c88a0b72cde7457614227db22282b9fb94509c13f2e9b17272
+topology_provenance: v5_metro_frozen_schedule
+client_count: 37
+edge_slots: 0
+domain_extractor: relation_name
+partition_file: assets/partitions/metro_yago3_10_metis_seed42.json
+partition_file_sha256: a67f21044fbc1f61042ed0c811a7f82f75830fd89639976417f67b39f1aafaf7
+partition_hash: 75fc413f89d91b335de705599f348c778c4908da3d40b4acc1ad59332456c12b
+schedule_hash: def543cd55e67e72f9016ae8e81493730a663d3da7a1a9af27c014e7ce2a0151
+architecture: fl
+snf_enabled: false
