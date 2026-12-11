@@ -1,8 +1,9 @@
-function out = solve_fixed_relay_mcmf(B, clients, relays, cloud, clientLimit)
+function out = solve_fixed_relay_mcmf(B, clients, relays, cloud, clientLimit, searchOptions)
 %SOLVE_FIXED_RELAY_MCMF 在固定候选边缘集合上用一次最小费用最大流调度。
 %   先用最短路为每个有潜在输入的边缘预约一股上云路径，再在剩余图
 %   接入客户端。允许同层先收后发及候选边缘空闲，禁止客户端直达。
 %   clientLimit 可用于已知人数配额的独立重放，默认尽量覆盖客户端。
+%   提供 searchOptions 时，先比较多套上云预约，再为最终方案求一次最小费用流。
 
 n = size(B, 1);
 L = size(B, 3);
@@ -20,6 +21,11 @@ assert(numel(unique(clients)) == M && numel(unique(relays)) == numel(relays));
 % 旧图的无限存储用足够承载客户端与预约流的有限容量替代。
 G = te_graph(B, n, L, 1, 1, M + numel(relays), 0);
 plan = reserve_uplinks(G, clients, relays, cloud);
+useSearch = nargin >= 6 && ~isempty(searchOptions);
+if useSearch
+    [plan, search] = search_relay_reservations(G, clients, relays, cloud, ...
+        clientLimit, plan, searchOptions);
+end
 activePlan = find(plan.ReadyNode > 0);
 source = G.NT + 1;
 sink = source + 1;
@@ -50,6 +56,11 @@ out = struct('Served', served, 'Counts', counts, 'ClientMap', {map}, ...
     'MaxLayer', max([0 plan.ArrivalLayer(used)]), ...
     'MCMFCalls', 1, 'Cost', ingressCost + G.Cost' * uplinkFlow, ...
     'UplinkPathEdges', {plan.PathEdges}, 'IngressFlow', flow(1:E), 'UplinkFlow', uplinkFlow);
+if useSearch
+    assert(served == search.WinningClients, 'MetroMCMF:SearchCount', ...
+        '最终最小费用流与预约搜索的人数不一致。');
+    out.Search = search;
+end
 end
 
 function plan = reserve_uplinks(G, clients, relays, cloud)

@@ -1,268 +1,178 @@
-% clear;clc;
-% epoch_num = 1000;
-% 
-% TopoOption = 'Metro';
-% num_layers = 8; 
-% num_of_nodes = 38;% only available for random networks
-% num_wave = 5;
-% total_util = [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8];
-% % total_util = 0.5;
-% mean_time_interval = 100;
-% duration = 200;
-% EdgeSet = [7 8 9 12 20 27];
-% Cloud = 18;
-% 
-% group_num_HFLSnF_los = zeros(epoch_num,length(total_util));
-% client_num_HFLSnF_los = zeros(epoch_num,length(total_util));
-% max_layer_HFLSnF_los = zeros(epoch_num,length(total_util));
-% 
-% group_num_HFLSnF = cell(epoch_num,length(total_util));
-% client_num_HFLSnF = cell(epoch_num,length(total_util));
-% max_layer_HFLSnF = cell(epoch_num,length(total_util));
-% 
-% group_num_HFLnoSnF_los = zeros(epoch_num,length(total_util));
-% client_num_HFLnoSnF_los = zeros(epoch_num,length(total_util));
-% max_layer_HFLnoSnF_los = zeros(epoch_num,length(total_util));
-% 
-% group_num_HFLnoSnF = cell(epoch_num,length(total_util));
-% client_num_HFLnoSnF = cell(epoch_num,length(total_util));
-% max_layer_HFLnoSnF = cell(epoch_num,length(total_util));
-% 
-% group_num_HFLSnF_fix = zeros(epoch_num,length(total_util));
-% client_num_HFLSnF_fix = zeros(epoch_num,length(total_util));
-% max_layer_HFLSnF_fix = zeros(epoch_num,length(total_util));
-% 
-% group_num_FLnoSnF = zeros(epoch_num,length(total_util));
-% client_num_FLnoSnF = zeros(epoch_num,length(total_util));
-% max_layer_FLnoSnF = zeros(epoch_num,length(total_util));
-% 
-% group_num_FLSnF = zeros(epoch_num,length(total_util));
-% client_num_FLSnF = zeros(epoch_num,length(total_util));
-% max_layer_FLSnF = zeros(epoch_num,length(total_util));
-% 
-% group_num_HFLnoSnF_fix = zeros(epoch_num,length(total_util));
-% client_num_HFLnoSnF_fix = zeros(epoch_num,length(total_util));
-% max_layer_HFLnoSnF_fix = zeros(epoch_num,length(total_util));
-% 
-% agg_time_per_clients = 2;%一个模型的聚合时间约等于2s
-% time_agg_FLnoSnF = zeros(epoch_num,length(total_util));
-% time_agg_FLSnF = zeros(epoch_num,length(total_util));
-% time_agg_HFLnoSnF_fix = zeros(epoch_num,length(total_util));
-% time_agg_HFLnoSnF_los = zeros(epoch_num,length(total_util));
-% time_agg_HFLSnF_fix = zeros(epoch_num,length(total_util));
-% time_agg_HFLSnF_los = zeros(epoch_num,length(total_util));
-% parfor j=1:length(total_util)
-%     util = total_util(j);
-%     tic;
-%     for i = 1:epoch_num
-%         disp(['epoch=',num2str(i)]);
-% 
-%         [group_num_HFLSnF{i,j}, client_num_HFLSnF{i,j}, max_layer_HFLSnF{i,j},  actual_c2e_map_HFLSnF{i,j}, DynEdgeSet{i,j},...
-%         client_num_FLnoSnF(i,j), max_layer_FLnoSnF(i,j), c2cmap_FLnoSnF,...
-%         client_num_FLSnF(i,j), max_layer_FLSnF(i,j), c2cmap_FLSnF,...
-%         group_num_HFLnoSnF{i,j}, client_num_HFLnoSnF{i,j}, max_layer_HFLnoSnF{i,j}, actual_c2e_map_HFLnoSnF] = varParaHFL_TSMLG_v10(TopoOption, ...
-%         num_layers, num_of_nodes, num_wave, util, EdgeSet, Cloud, mean_time_interval, duration);
-% 
-%         % num bof edges for each HFL-SnF Policy P1 - P4
-%         group_num = group_num_HFLSnF{i,j};
-%         group_num_HFLSnF_los(i,j) = group_num{1,1};
-%         group_num_HFLSnF_fix(i,j) = group_num{1,3};
-%         client_num = cellfun(@sum, client_num_HFLSnF{i,j});
-%         client_num_HFLSnF_los(i,j) = client_num(1);
-%         client_num_HFLSnF_fix(i,j) = client_num(3);
-%         max_layer = max_layer_HFLSnF{i,j};
-%         max_layer_HFLSnF_los(i,j) = max_layer{1,1};
-%         max_layer_HFLSnF_fix(i,j) = max_layer{1,3};
-% 
-%         group_num_without_SnF = group_num_HFLnoSnF{i,j};
-%         group_num_HFLnoSnF_fix(i,j) = group_num_without_SnF{1,1};
-%         group_num_HFLnoSnF_los(i,j) = group_num_without_SnF{1,3};
-%         client_num_per_group_noSnF = client_num_HFLnoSnF{i,j};
-%         max_layer_noSnF = max_layer_HFLnoSnF{i,j};
-%         max_layer_HFLnoSnF_los(i,j) = max_layer_noSnF{1,1};
-%         max_layer_HFLnoSnF_fix(i,j) = max_layer_noSnF{1,3};
-% 
-%         if isempty(client_num_per_group_noSnF{1,3})
-%             time_agg_HFLnoSnF_fix(i,j) = 2*group_num_HFLnoSnF_fix(i,j);
-%         elseif isempty(client_num_per_group_noSnF{1,1})
-%             time_agg_HFLnoSnF_los(i,j) = 2*group_num_HFLnoSnF_los(i,j);
-%         else
-%             time_agg_HFLnoSnF_fix(i,j) = 2*max(client_num_per_group_noSnF{1,3})+2*group_num_HFLnoSnF_fix(i,j);
-%             time_agg_HFLnoSnF_los(i,j) = 2*max(client_num_per_group_noSnF{1,1})+2*group_num_HFLnoSnF_los(i,j);
-%         end
-% 
-%         time_agg_FLnoSnF(i,j) = client_num_FLnoSnF(i,j)*2; 
-%         time_agg_FLSnF(i,j) = client_num_FLSnF(i,j)*2; 
-% 
-%         client_num_per_group = client_num_HFLSnF{i,j};
-%         if isempty(client_num_per_group{1,3})
-%             time_agg_HFLSnF_fix(i,j) = 2*group_num_HFLnoSnF_fix(i,j);
-%         elseif isempty(client_num_per_group{1,1})
-%             time_agg_HFLSnF_los(i,j) = 2*group_num_HFLnoSnF_los(i,j);
-%         else
-%             time_agg_HFLSnF_fix(i,j) = 2*max(client_num_per_group{1,3})+2*group_num_HFLSnF_fix(i,j);
-%             time_agg_HFLSnF_los(i,j) = 2*max(client_num_per_group{1,1})+2*group_num_HFLSnF_los(i,j);
-%         end
-%     end
-% end
-% 
-% dirname = ['Result_2/',TopoOption,'_Wave',num2str(num_wave),...
-%     '_Layer',num2str(num_layers),'_Cloud',num2str(Cloud),...
-%     '_Edge',num2str(length(EdgeSet))];
-% mkdir(dirname)
-% filename = ['./',dirname,'/','Results','_epoch_',num2str(epoch_num),'.mat'];
-% save(filename);
+% TEST1 一键运行 Metro 固定边缘和直达云的四个配对实验臂。
+% 一个并行循环调度各臂的任务。同一快照使用同一种子，noSnF 只取第一层。
+clear;clc;
+settings = struct();
+settings.Topology = 'Metro';
+settings.EpochCount = 1000;
+settings.UtilValues = 0.1:0.1:0.8;
+settings.NumNodes = 38;
+settings.NumLayers = 8;
+settings.NumWaves = 5;
+settings.MeanInterval = 100;
+settings.ModelDuration = 200;
+settings.EdgeSet = [7 8 9 12 20 27];
+settings.Cloud = 18;
+settings.BaseSeed = 20260711;
+settings.LayerTime = 16;
+settings.BaseRoundTime = 100;
+settings.AggregationTimePerModel = 2;
+settings.Arms = ["HFLSnF-fixed", "HFLnoSnF-fixed", "FLSnF", "FLnoSnF"];
+settings.ArmKeys = {'HFLSnF_fix', 'HFLnoSnF_fix', 'FLSnF', 'FLnoSnF'};
+settings.ArmLayers = [settings.NumLayers, 1, settings.NumLayers, 1];
+settings.Hierarchical = [true, true, false, false];
+% 两个 HFL 都使用上一轮的预约搜索。搜索不扩张固定边缘名单。
+settings.SearchOptions = struct('BeamWidth', 12, 'PathsPerLayer', 2);
 
-enum_HFLSnF_fix = mean(group_num_HFLSnF_fix);
-cnum_HFLSnF_fix = mean(client_num_HFLSnF_fix);
-mlayer_HFLSnF_fix = mean(max_layer_HFLSnF_fix);
-aver_time_agg_HFLSnF_fix = mean(time_agg_HFLSnF_fix);
+projectDir = fileparts(mfilename('fullpath'));
+run_fixed_suite(settings, projectDir);
 
-enum_HFLSnF_los = mean(group_num_HFLSnF_los);
-cnum_HFLSnF_los = mean(client_num_HFLSnF_los);
-mlayer_HFLSnF_los = mean(max_layer_HFLSnF_los);
-aver_time_agg_HFLSnF_los = mean(time_agg_HFLSnF_los);
+function run_fixed_suite(settings, projectDir)
+%RUN_FIXED_SUITE 生成配对快照、汇总逐轮四臂指标并保存结果。
+startDir = pwd;
+restoreDirectory = onCleanup(@() cd(startDir));
+cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数。
 
-cnum_FLnoSnF = mean(client_num_FLnoSnF);
-mlayer_FLnoSnF = mean(max_layer_FLnoSnF);
-aver_time_agg_FLnoSnF = mean(time_agg_FLnoSnF);
+snapshotShape = [settings.EpochCount, numel(settings.UtilValues)];
+snapshotCount = prod(snapshotShape);
+topologySeeds = reshape(settings.BaseSeed + (0:snapshotCount-1), snapshotShape);
+armCount = numel(settings.Arms);
+taskCount = armCount * snapshotCount;
+taskSeeds = repelem(topologySeeds(:), armCount);
+taskUtils = repelem(settings.UtilValues(:), armCount * settings.EpochCount);
+metrics = zeros(taskCount, 4);
+clientMaps = cell(taskCount, 1);
 
-cnum_FLSnF  = mean(client_num_FLSnF);
-mlayer_FLSnF = mean(max_layer_FLSnF);
-aver_time_agg_FLSnF = mean(time_agg_FLSnF);
+% 同一快照的四臂任务交错排列，每次迭代独立求解一个实验臂。
+parfor index = 1:taskCount
+    armIndex = mod(index-1, armCount) + 1;
+    [armMetrics, armMap] = evaluate_arm(settings, armIndex, taskUtils(index), taskSeeds(index));
+    metrics(index,:) = armMetrics;
+    clientMaps{index} = armMap;
+end
 
-enum_HFLnoSnF_los = mean(group_num_HFLnoSnF_los);
-cnum_HFLnoSnF_los = mean(client_num_HFLnoSnF_los);
-mlayer_HFLnoSnF_los = mean(max_layer_HFLnoSnF_los);
-aver_time_agg_HFLnoSnF_los = mean(time_agg_HFLnoSnF_los);
+outputDir = fullfile(projectDir, 'Results');
+if ~isfolder(outputDir), mkdir(outputDir); end
+outputFile = fullfile(outputDir, ...
+    sprintf('metro_fixed_four_arms_epoch%d.mat', settings.EpochCount));
+payload = build_archive(settings, topologySeeds, metrics, clientMaps, projectDir);
+save(outputFile, '-struct', 'payload', '-v7');
+fprintf('四臂逐轮结果已保存到 %s\n', outputFile);
+plot_summary(payload, settings);
+end
 
-enum_HFLnoSnF_fix = mean(group_num_HFLnoSnF_fix);
-cnum_HFLnoSnF_fix = mean(client_num_HFLnoSnF_fix);
-mlayer_HFLnoSnF_fix = mean(max_layer_HFLnoSnF_fix);
-aver_time_agg_HFLnoSnF_fix = mean(time_agg_HFLnoSnF_fix);
+function [metrics, map] = evaluate_arm(settings, armIndex, util, seed)
+%EVALUATE_ARM 按快照种子重建容量，执行一个实验臂并返回可直接汇总的指标。
+startRng = rng;
+restoreRng = onCleanup(@() rng(startRng));
+rng(seed, 'twister');
 
-time_HFLSnF_los = mlayer_HFLSnF_los*16+100;
-time_HFLSnF_fix = mlayer_HFLSnF_fix*16+100;
-time_FLSnF = mlayer_FLSnF*16+100;
-time_FLnoSnF = mlayer_FLnoSnF*16+100;
-time_HFLnoSnF_fix = mlayer_HFLnoSnF_fix*16+100;
-time_HFLnoSnF_los = mlayer_HFLnoSnF_los*16+100;
+[raw, ~, n] = gen_random_tsmlg_v3(settings.Topology, settings.NumNodes, ...
+    settings.NumLayers, settings.NumWaves, 1-util);
+time = gen_tsmlg_time_axis_v1(settings.NumLayers, settings.MeanInterval);
+deadline = time(end) - time(1);
+B = zeros(n, n, settings.NumLayers);
+% 只累计从当前层起、连续空闲时长足以传完一份模型的波长。
+while any(raw(:) > 0)
+    wave = double(raw >= 1);
+    idle = UpdataIdleTime_v3(wave, time, n, deadline, settings.NumLayers);
+    B = B + double(idle >= settings.ModelDuration);
+    raw = raw - wave;
+end
 
-toall_time_HFLSnF_los = time_HFLSnF_los + aver_time_agg_HFLSnF_los;
-toall_time_HFLSnF_fix = time_HFLSnF_fix + aver_time_agg_HFLSnF_fix;
-toall_time_FLSnF = time_FLSnF + aver_time_agg_FLSnF;
-toall_time_FLnoSnF = time_FLnoSnF + aver_time_agg_FLnoSnF;
-toall_time_HFLnoSnF_fix = time_HFLnoSnF_fix + aver_time_agg_HFLnoSnF_fix;
-toall_time_HFLnoSnF_los = time_HFLnoSnF_los + aver_time_agg_HFLnoSnF_los;
+% 先按完整时域判定波长窗口，随后 noSnF 只截取第一层。
+layers = settings.ArmLayers(armIndex);
+B = B(:,:,1:layers);
+% 四列依次为到云人数、有效边缘组数、最晚到云层、聚合时间。
+timePerModel = settings.AggregationTimePerModel;
+if settings.Hierarchical(armIndex)
+    clients = setdiff(1:n, settings.Cloud);
+    hfl = solve_fixed_relay_mcmf(B, clients, settings.EdgeSet, ...
+        settings.Cloud, [], settings.SearchOptions);
+    metrics = [hfl.Served, hfl.GroupCount, hfl.MaxLayer, ...
+        (max([0 hfl.Counts]) + hfl.GroupCount) * timePerModel];
+    map = hfl.ClientMap;
+else
+    waitCapacity = 0;
+    if layers > 1, waitCapacity = inf; end
+    [count, lastLayer, map] = CommonFL_v3(B, layers, n, waitCapacity, util, settings.Cloud);
+    metrics = [count, 0, lastLayer, count * timePerModel];
+end
+end
 
-figure(1)
-plot(total_util, aver_time_agg_HFLSnF_fix,'-d',...
-    total_util, aver_time_agg_HFLSnF_los,'-s',...
-    total_util, aver_time_agg_FLSnF,'-x',...
-    total_util, aver_time_agg_FLnoSnF,'-o',...
-    total_util, aver_time_agg_HFLnoSnF_fix,'-hexagram',...
-    total_util, aver_time_agg_HFLnoSnF_los,'-v');
-title('Time of Aggregating')
-xlabel('Utilization');
-ylabel('Time of Aggregating ');
-legend('HFLSnF-fix','HFLSnF-adapt','FLSnF','FLnoSnF','HFLnoSnF-fix','HFLnoSnF-adapt');
-grid on;
+function payload = build_archive(settings, topologySeeds, metrics, clientMaps, projectDir)
+%BUILD_ARCHIVE 将交错任务恢复为各臂矩阵，供 save -struct 保存为 MAT 顶层变量。
+payload = struct();
+payload.schema_version = 'fixed-four-arms-v3';
+payload.source_script = fullfile(projectDir, 'test1.m');
+payload.created_at = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
+payload.TopoOption = settings.Topology;
+payload.epoch_num = settings.EpochCount;
+payload.total_util = settings.UtilValues;
+payload.num_of_nodes = settings.NumNodes;
+payload.num_layers = settings.NumLayers;
+payload.num_wave = settings.NumWaves;
+payload.mean_time_interval = settings.MeanInterval;
+payload.duration = settings.ModelDuration;
+payload.EdgeSet = settings.EdgeSet;
+payload.Cloud = settings.Cloud;
+payload.base_seed = settings.BaseSeed;
+payload.agg_time_per_clients = settings.AggregationTimePerModel;
+payload.topology_seed_matrix = topologySeeds;
+payload.arm_names = cellstr(settings.Arms);
+payload.arm_layers = settings.ArmLayers;
+payload.base_round_time = settings.BaseRoundTime;
+payload.transport_time_per_layer = settings.LayerTime;
+payload.hfl_search_options = settings.SearchOptions;
 
-figure(2)
-plot(total_util, toall_time_HFLSnF_fix,'-d',...
-    total_util, toall_time_HFLSnF_los,'-s',...
-    total_util, toall_time_FLSnF,'-x',...
-    total_util, toall_time_FLnoSnF,'-o',...
-    total_util, toall_time_HFLnoSnF_fix,'-hexagram',...
-    total_util, toall_time_HFLnoSnF_los,'-v');
-title('total time')
-xlabel('Utilization');
-ylabel('total time');
-legend('HFLSnF-fix','HFLSnF-adapt','FLSnF','FLnoSnF','HFLnoSnF-fix','HFLnoSnF-adapt');
-grid on;
-filename = ['result_U','.mat'];
-save(filename);
+% 与 Topo_opt 的绘图格式一致，逐轮矩阵均为「轮次 × 利用率」。
+shape = size(topologySeeds);
+armCount = numel(settings.Arms);
+for index = 1:armCount
+    key = settings.ArmKeys{index};
+    rows = index:armCount:size(metrics, 1);
+    counts = reshape(metrics(rows,1), shape);
+    groups = reshape(metrics(rows,2), shape);
+    maxLayers = reshape(metrics(rows,3), shape);
+    aggTimes = reshape(metrics(rows,4), shape);
+    transportTimes = settings.BaseRoundTime + settings.LayerTime * maxLayers;
+    totalTimes = transportTimes + aggTimes;
+    payload.(['client_num_' key]) = counts;
+    payload.(['group_num_' key]) = groups;
+    payload.(['max_layer_' key]) = maxLayers;
+    payload.(['time_agg_' key]) = aggTimes;
+    payload.(['transport_time_' key]) = transportTimes;
+    payload.(['total_time_' key]) = totalTimes;
+    payload.(['cnum_' key]) = mean(counts, 1);
+    payload.(['enum_' key]) = mean(groups, 1);
+    payload.(['mlayer_' key]) = mean(maxLayers, 1);
+    payload.(['aver_time_agg_' key]) = mean(aggTimes, 1);
+    payload.(['time_' key]) = mean(transportTimes, 1);
+    payload.(['toall_time_' key]) = mean(totalTimes, 1);
+    if settings.Hierarchical(index)
+        % 每个快照的组内映射按固定 EdgeSet 的位置排列。
+        payload.(['actual_c2e_map_' key]) = reshape(clientMaps(rows), shape);
+    else
+        payload.(['c2cmap_' key '_all']) = reshape(clientMaps(rows), shape);
+    end
+end
+end
 
-% figure(1)
-% plot(total_util, cnum_HFLSnF_fix,'-d',...
-%     total_util, cnum_FLSnF,'-x',...
-%     total_util, cnum_FLnoSnF,'-o',...
-%     total_util, cnum_HFLnoSnF,'-v'
-% xlabel('Utilization');
-% ylabel('Num of Aggregated Clients');
-% legend('HFL-SnF-fix','FL-SnF','FL-E2E','HFL-E2E')
-% 
-% figure(2)
-% plot(total_util, enum_HFLSnF_fix,'-d',...
-%     total_util, enum_HFLnoSnF,'-v');
-% xlabel('Utilization');
-% ylabel('Num of Aggregated Edges');
-% legend('HFL-SnF-fix','HFL-E2E');
-% 
-% figure(2)
-% plot(total_util, time_HFLSnF_fix,'-d',...
-%     total_util, time_FLSnF,'-x',...
-%     total_util, time_FLnoSnF,'-o',...
-%     total_util, time_HFLnoSnF,'-v');
-% xlabel('Utilization');
-% ylabel('Num of Aggregated Clients');
-% legend('HFL-SnF-fix','FL-SnF','FL-E2E','HFL-E2E')
-% 
-%
-% % 
-% y3 = [time_FLnoSnF;time_HFLnoSnF;time_FLSnF;time_HFLSnF_fix];
-% figure(3)
-% bar(total_util,y3);
-% xlabel('Utilization');
-% ylabel('Time');
-% legend('FL-E2E','HFL-E2E','FL-SnF','HFL-SnF-fix')
-%
-% % 
-% % 
-% figure(3)
-% plot(Utilization, mlayer_HFLSnF_fix,'-d',...
-%     Utilization, mlayer_FLnoSnF,'-o',...
-%     Utilization, mlayer_HFLnoSnF,'-v');
-% xlabel('Utilization');
-% ylabel('Num of Max Layers');
-% legend('HFL-SnF-fix','FL-E2E','HFL-E2E')
-%
-% y1 = [cnum_FLnoSnF;cnum_HFLnoSnF;cnum_HFLSnF_fix];
-% figure(1)
-% bar(total_util,y1);
-% xlabel('Utilization');
-% ylabel('Num of Aggregated Clients');
-% legend('FL-E2E','HFL-E2E','HFL-SnF-fix')
-% 
-% y2 = [enum_HFLnoSnF;enum_HFLSnF_fix];
-% figure(2)
-% bar(total_util,y2);
-% xlabel('Utilization');
-% ylabel('Num of Aggregated Edges');
-% legend('HFL-E2E','HFL-SnF-fix')
-% 
-%
-% time = [1.952 2.176 2.432 2.688 2.848 3.072];
-% for i = 1:length(mlayer_HFLSnF_fix)
-%     time_HFLSnF_fix(i) = mlayer_HFLSnF_fix(i)*time(i)+10;
-%     time_FLnoSnF(i) = mlayer_FLnoSnF(i)*time(i)+10;
-%     time_HFLnoSnF(i) = mlayer_HFLnoSnF(i)*time(i)+10;
-% end
-% 
-% y3 = [time_FLnoSnF;time_HFLnoSnF;time_HFLSnF_fix];
-% figure(3)
-% bar(total_util,y3);
-% xlabel('Utilization');
-% ylabel('ddl');
-% legend('FL-E2E','HFL-E2E','HFL-SnF-fix')
-%
-% ctime_HFLSnF_fix = cumsum(time_HFLSnF_fix);
-% ctime_FLnoSnF = cumsum(time_FLnoSnF);
-% ctime_HFLnoSnF = cumsum(time_HFLnoSnF);
-% figure(4)
-% plot(A, accf_HFLSnF,'-d',...
-%     B, accf_FLnoSnF,'-o',...
-%     C, accf_HFLnoSnF,'-v');
-% xlabel('time');
-% ylabel('acc');
-% legend('HFL-SnF-fix','FL-E2E','HFL-E2E')
+function plot_summary(payload, settings)
+%PLOT_SUMMARY 分别绘制人数、聚合时间和传输时间的四臂对照图。
+metrics = {'client_num_', 'time_agg_', 'transport_time_'};
+labels = {'平均到云客户端数', '平均聚合时间', '平均传输时间'};
+for i = 1:numel(metrics)
+    plotFigure = figure('Name', ['Metro 四臂对照 - ' labels{i}]);
+    axesHandle = axes('Parent', plotFigure);
+    hold(axesHandle, 'on');
+    for armIndex = 1:numel(settings.Arms)
+        key = [metrics{i} settings.ArmKeys{armIndex}];
+        plot(axesHandle, payload.total_util, mean(payload.(key), 1), '-o', ...
+            'DisplayName', settings.Arms(armIndex));
+    end
+    xlabel(axesHandle, '网络利用率');
+    ylabel(axesHandle, labels{i});
+    legend(axesHandle, 'Location', 'best', 'Interpreter', 'none');
+    grid(axesHandle, 'on');
+end
+end
