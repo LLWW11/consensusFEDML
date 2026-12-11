@@ -1,5 +1,5 @@
-% TEST1 一键运行 Metro 固定边缘和直达云的四个配对实验臂。
-% 一个并行循环调度各臂的任务。同一快照使用同一种子，noSnF 只取第一层。
+% TEST1 一键运行 Metro 固定边缘和直达云的四个配对实验臂
+% 一个并行循环调度各臂的任务同一快照使用同一种子，noSnF 只取第一层
 clear;clc;
 settings = struct();
 settings.Topology = 'Metro';
@@ -20,17 +20,17 @@ settings.Arms = ["HFLSnF-fixed", "HFLnoSnF-fixed", "FLSnF", "FLnoSnF"];
 settings.ArmKeys = {'HFLSnF_fix', 'HFLnoSnF_fix', 'FLSnF', 'FLnoSnF'};
 settings.ArmLayers = [settings.NumLayers, 1, settings.NumLayers, 1];
 settings.Hierarchical = [true, true, false, false];
-% 两个 HFL 都使用上一轮的预约搜索。搜索不扩张固定边缘名单。
+% 两个 HFL 都使用上一轮的预约搜索搜索不扩张固定边缘名单
 settings.SearchOptions = struct('BeamWidth', 12, 'PathsPerLayer', 2);
 
 projectDir = fileparts(mfilename('fullpath'));
 run_fixed_suite(settings, projectDir);
 
 function run_fixed_suite(settings, projectDir)
-%RUN_FIXED_SUITE 生成配对快照、汇总逐轮四臂指标并保存结果。
+%RUN_FIXED_SUITE 生成配对快照、汇总逐轮四臂指标并保存结果
 startDir = pwd;
 restoreDirectory = onCleanup(@() cd(startDir));
-cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数。
+cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数
 
 snapshotShape = [settings.EpochCount, numel(settings.UtilValues)];
 snapshotCount = prod(snapshotShape);
@@ -42,7 +42,7 @@ taskUtils = repelem(settings.UtilValues(:), armCount * settings.EpochCount);
 metrics = zeros(taskCount, 4);
 clientMaps = cell(taskCount, 1);
 
-% 同一快照的四臂任务交错排列，每次迭代独立求解一个实验臂。
+% 同一快照的四臂任务交错排列，每次迭代独立求解一个实验臂
 parfor index = 1:taskCount
     armIndex = mod(index-1, armCount) + 1;
     [armMetrics, armMap] = evaluate_arm(settings, armIndex, taskUtils(index), taskSeeds(index));
@@ -61,7 +61,7 @@ plot_summary(payload, settings);
 end
 
 function [metrics, map] = evaluate_arm(settings, armIndex, util, seed)
-%EVALUATE_ARM 按快照种子重建容量，执行一个实验臂并返回可直接汇总的指标。
+%EVALUATE_ARM 按快照种子重建容量，执行一个实验臂并返回可直接汇总的指标
 startRng = rng;
 restoreRng = onCleanup(@() rng(startRng));
 rng(seed, 'twister');
@@ -71,7 +71,7 @@ rng(seed, 'twister');
 time = gen_tsmlg_time_axis_v1(settings.NumLayers, settings.MeanInterval);
 deadline = time(end) - time(1);
 B = zeros(n, n, settings.NumLayers);
-% 只累计从当前层起、连续空闲时长足以传完一份模型的波长。
+% 只累计从当前层起、连续空闲时长足以传完一份模型的波长
 while any(raw(:) > 0)
     wave = double(raw >= 1);
     idle = UpdataIdleTime_v3(wave, time, n, deadline, settings.NumLayers);
@@ -79,10 +79,10 @@ while any(raw(:) > 0)
     raw = raw - wave;
 end
 
-% 先按完整时域判定波长窗口，随后 noSnF 只截取第一层。
+% 先按完整时域判定波长窗口，随后 noSnF 只截取第一层
 layers = settings.ArmLayers(armIndex);
 B = B(:,:,1:layers);
-% 四列依次为到云人数、有效边缘组数、最晚到云层、聚合时间。
+% 四列依次为到云人数、有效边缘组数、最晚到云层、聚合时间
 timePerModel = settings.AggregationTimePerModel;
 if settings.Hierarchical(armIndex)
     clients = setdiff(1:n, settings.Cloud);
@@ -100,7 +100,7 @@ end
 end
 
 function payload = build_archive(settings, topologySeeds, metrics, clientMaps, projectDir)
-%BUILD_ARCHIVE 将交错任务恢复为各臂矩阵，供 save -struct 保存为 MAT 顶层变量。
+%BUILD_ARCHIVE 将交错任务恢复为各臂矩阵，供 save -struct 保存为 MAT 顶层变量
 payload = struct();
 payload.schema_version = 'fixed-four-arms-v3';
 payload.source_script = fullfile(projectDir, 'test1.m');
@@ -124,7 +124,7 @@ payload.base_round_time = settings.BaseRoundTime;
 payload.transport_time_per_layer = settings.LayerTime;
 payload.hfl_search_options = settings.SearchOptions;
 
-% 与 Topo_opt 的绘图格式一致，逐轮矩阵均为「轮次 × 利用率」。
+% 与 Topo_opt 的绘图格式一致，逐轮矩阵均为「轮次 × 利用率」
 shape = size(topologySeeds);
 armCount = numel(settings.Arms);
 for index = 1:armCount
@@ -149,7 +149,7 @@ for index = 1:armCount
     payload.(['time_' key]) = mean(transportTimes, 1);
     payload.(['toall_time_' key]) = mean(totalTimes, 1);
     if settings.Hierarchical(index)
-        % 每个快照的组内映射按固定 EdgeSet 的位置排列。
+        % 每个快照的组内映射按固定 EdgeSet 的位置排列
         payload.(['actual_c2e_map_' key]) = reshape(clientMaps(rows), shape);
     else
         payload.(['c2cmap_' key '_all']) = reshape(clientMaps(rows), shape);
@@ -158,7 +158,7 @@ end
 end
 
 function plot_summary(payload, settings)
-%PLOT_SUMMARY 分别绘制人数、聚合时间和传输时间的四臂对照图。
+%PLOT_SUMMARY 分别绘制人数、聚合时间和传输时间的四臂对照图
 metrics = {'client_num_', 'time_agg_', 'transport_time_'};
 labels = {'平均到云客户端数', '平均聚合时间', '平均传输时间'};
 for i = 1:numel(metrics)

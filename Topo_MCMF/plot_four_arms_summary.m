@@ -64,14 +64,35 @@ if isempty(givenKeys) && isempty(armNames)
 end
 armCount = numel(armNames);
 
-% 时间常量：优先取结果内配置，缺省 100 / 16（v2、v3 均为此值）
-baseRound = 100;  layerTime = 16;
+% 时间常量：优先取结果内显式配置；缺失时用已保存的 time_<key>/mlayer_<key> 两点反推
+%   time = baseRound + layerTime*max_layer；仍不可得时退回 100 / 16。
+baseRound = [];  layerTime = [];
 if isfield(S, 'base_round_time'),          baseRound = double(S.base_round_time); end
 if isfield(S, 'transport_time_per_layer'), layerTime = double(S.transport_time_per_layer); end
 if isfield(S, 'settings') && isstruct(S.settings)
     if isfield(S.settings, 'BaseRoundTime'), baseRound = double(S.settings.BaseRoundTime); end
     if isfield(S.settings, 'LayerTime'),     layerTime = double(S.settings.LayerTime); end
 end
+if isempty(layerTime) || isempty(baseRound)
+    for k = 1:numel(givenKeys)
+        tf = ['time_' givenKeys{k}];
+        mf = ['mlayer_' givenKeys{k}];
+        if isfield(S, tf) && isfield(S, mf)
+            tRaw = double(S.(tf));
+            mRaw = double(S.(mf));
+            t = tRaw(:)';
+            m = mRaw(:)';
+            if numel(t) >= 2 && abs(m(2) - m(1)) > 1e-9
+                estLayer = (t(2) - t(1)) / (m(2) - m(1));
+                if isempty(layerTime), layerTime = estLayer; end
+                if isempty(baseRound), baseRound = t(1) - estLayer * m(1); end
+                break;
+            end
+        end
+    end
+end
+if isempty(baseRound), baseRound = 100; end
+if isempty(layerTime), layerTime = 16;  end
 
 fprintf('  实验臂(%d): %s\n', armCount, strjoin(armNames, ', '));
 if isfield(S, 'epoch_num'),  fprintf('  epoch_num = %d\n', S.epoch_num); end
@@ -101,7 +122,7 @@ colors  = {[0.85 0.33 0.10], [0.00 0.45 0.74], [0.47 0.67 0.19], [0.58 0.20 0.60
            [0.10 0.55 0.55], [0.70 0.30 0.60]};
 markers = {'o', 's', '^', 'd', 'v', 'p'};
 
-fig = figure('Name', '四臂对照 - 平均到云客户端数与平均传输时间', ...
+fig = figure('Name', '实验臂对照 - 平均到云客户端数与平均传输时间', ...
     'Color', 'w', 'Position', [80 80 1100 460]);
 
 panels = {clientMu, clientSd, '平均到云客户端数', '(a) 平均到云客户端数 vs 网络利用率', 'best'; ...
