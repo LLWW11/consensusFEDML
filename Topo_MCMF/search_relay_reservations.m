@@ -1,8 +1,10 @@
-function [bestPlan, stats] = search_relay_reservations(G, clients, relays, cloud, clientLimit, greedy, options)
+function [bestPlan, stats] = search_relay_reservations(G, clients, relays, cloud, clientLimit, greedy, options, minGroups)
 %SEARCH_RELAY_RESERVATIONS 用束搜索比较可行的异步回云预约。
 %   每个完整预约都以剩余图上的客户端最大流计分，只把赢家交给最小费用流。
 %   部分预约放宽尚未决定的边缘和回云占用，用所得人数上界剪枝。
+%   短截止试探要求指定名单全员到云，且实际接入的边缘数达到 minGroups。
 
+if nargin < 8, minGroups = 0; end
 validateattributes(options, {'struct'}, {'scalar'});
 validateattributes(options.BeamWidth, {'numeric'}, {'scalar','integer','positive','finite'});
 validateattributes(options.PathsPerLayer, {'numeric'}, {'scalar','integer','positive','finite'});
@@ -22,14 +24,14 @@ for relay = 1:numRelays
 end
 
 % 放宽每边缘仅一次聚合及上云容量占用，得到未截断候选全集的上界。
-upper = access_count(G, clients, G.Cap, [viable{:}], clientLimit);
+upper = relay_access_count(G, clients, G.Cap, [viable{:}], clientLimit, minGroups);
 bestPlan = greedy;
-best = access_count(G, clients, greedy.Residual, greedy.ReadyNode, clientLimit);
+best = relay_access_count(G, clients, greedy.Residual, greedy.ReadyNode, clientLimit, minGroups);
 stats = struct('GreedyClients', best, 'WinningClients', best, 'UpperBound', upper, ...
     'OptimalCertified', best == upper, 'MaxFlowCalls', 2, 'BeamTruncated', false, ...
     'UplinkCandidates', 0);
 assert(best <= upper, 'MetroMCMF:SearchBound', '贪心预约人数超过了全局放宽上界。');
-if best == upper
+if best == upper || (minGroups > 0 && upper < clientLimit)
     return;
 end
 
@@ -65,10 +67,11 @@ for depth = 1:numRelays
             next.Plan.ArrivalLayer(relay) = choice.ArrivalLayer;
             next.Plan.PathEdges{relay} = path;
             next.Plan.Residual(path) = next.Plan.Residual(path) - 1;
-            bound = access_count(G, clients, next.Plan.Residual, ...
-                [next.Plan.ReadyNode, future], clientLimit);
+            bound = relay_access_count(G, clients, next.Plan.Residual, ...
+                [next.Plan.ReadyNode, future], clientLimit, minGroups);
             stats.MaxFlowCalls = stats.MaxFlowCalls + 1;
-            if bound <= best
+            % 短截止试探只接受全员交付，提前剔除即便放宽也达不到目标的分支。
+            if bound <= best || (minGroups > 0 && bound < clientLimit)
                 continue;
             end
             if depth == numRelays
@@ -153,16 +156,4 @@ present = arrayfun(@(item) item.ReadyNode == option.ReadyNode && ...
 if ~any(present)
     choices(end+1) = option;
 end
-end
-
-function count = access_count(G, clients, capacity, outlets, clientLimit)
-%ACCESS_COUNT 计算该预约或放宽状态下能抵达收集口的最大客户端数。
-source = G.NT + 1;
-sink = G.NT + 2;
-outlets = unique(outlets(outlets > 0));
-arcs = capacity > 0;
-network = digraph([G.From(arcs); repmat(source, numel(clients), 1); outlets(:)], ...
-    [G.To(arcs); clients(:); repmat(sink, numel(outlets), 1)], ...
-    [capacity(arcs); ones(numel(clients), 1); repmat(numel(clients), numel(outlets), 1)], sink);
-count = min(clientLimit, maxflow(network, source, sink));
 end

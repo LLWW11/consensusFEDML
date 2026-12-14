@@ -1,15 +1,17 @@
-% TEST1 一键运行 Metro 固定边缘和直达云的四个配对实验臂
-% 一个并行循环调度各臂的任务同一快照使用同一种子，noSnF 只取第一层
-clear;clc;
-settings = struct();
+function run_metro_sweep(settings, parameter, sourceScript)
+%RUN_METRO_SWEEP 按入口指定的参数运行一组 Metro 四臂实验，归档后绘图。
+% 同一轮的各档参数与四个实验臂共用随机轨迹，noSnF 仅使用第一层。
+projectDir = fileparts(mfilename('fullpath'));
+startDir = pwd;
+restoreDirectory = onCleanup(@() cd(startDir));
+cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数
+
 settings.Topology = 'Metro';
-settings.EpochCount = 1000;
-settings.UtilValues = 0.1:0.1:0.8;
+% 三个入口都生成至少 10 层，确保默认交点的时间轴和链路状态一致。
+settings.TraceLayers = max([10, settings.NumLayers]);
 settings.NumNodes = 38;
-settings.NumLayers = 8;
 settings.NumWaves = 5;
 settings.MeanInterval = 100;
-settings.ModelDuration = 200;
 settings.EdgeSet = [7 8 9 12 20 27];
 settings.Cloud = 18;
 settings.BaseSeed = 20260711;
@@ -18,70 +20,102 @@ settings.BaseRoundTime = 100;
 settings.AggregationTimePerModel = 2;
 settings.Arms = ["HFLSnF-fixed", "HFLnoSnF-fixed", "FLSnF", "FLnoSnF"];
 settings.ArmKeys = {'HFLSnF_fix', 'HFLnoSnF_fix', 'FLSnF', 'FLnoSnF'};
-settings.ArmLayers = [settings.NumLayers, 1, settings.NumLayers, 1];
+settings.UseSnF = [true, false, true, false];
 settings.Hierarchical = [true, true, false, false];
-% 两个 HFL 都使用上一轮的预约搜索搜索不扩张固定边缘名单
-settings.SearchOptions = struct('BeamWidth', 12, 'PathsPerLayer', 2);
+% 多层 HFL 在保住交付名单和有效组数的前提下提前到云。单层直接沿用原求解。
+settings.SearchOptions = struct('BeamWidth', 12, 'PathsPerLayer', 2, 'MinimizeMaxLayer', true);
 
-projectDir = fileparts(mfilename('fullpath'));
-run_fixed_suite(settings, projectDir);
-
-function run_fixed_suite(settings, projectDir)
-%RUN_FIXED_SUITE 生成配对快照、汇总逐轮四臂指标并保存结果
-startDir = pwd;
-restoreDirectory = onCleanup(@() cd(startDir));
-cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数
-
-snapshotShape = [settings.EpochCount, numel(settings.UtilValues)];
+switch parameter
+    case 'util'
+        values = settings.Util;
+        label = '网络利用率';
+        tag = sprintf('util_L%d_duration%d', settings.NumLayers, settings.ModelDuration);
+    case 'num_layers'
+        values = settings.NumLayers;
+        label = '时空图层数 L';
+        utilTag = strrep(num2str(settings.Util), '.', 'p');
+        tag = sprintf('util%s_layers_duration%d', utilTag, settings.ModelDuration);
+    case 'duration'
+        values = settings.ModelDuration;
+        label = '模型传输时长 duration';
+        utilTag = strrep(num2str(settings.Util), '.', 'p');
+        tag = sprintf('util%s_duration_L%d', utilTag, settings.NumLayers);
+    otherwise
+        error('MetroMCMF:UnknownSweep', '未知扫描参数 %s。', parameter);
+end
+% 将两个固定参数扩展到每个扫描档位，按档位、轮次、实验臂展开。
+utils = settings.Util .* ones(size(values));
+layers = settings.NumLayers .* ones(size(values));
+durations = settings.ModelDuration .* ones(size(values));
+snapshotShape = [settings.EpochCount, numel(values)];
 snapshotCount = prod(snapshotShape);
-topologySeeds = reshape(settings.BaseSeed + (0:snapshotCount-1), snapshotShape);
+epochSeeds = settings.BaseSeed + (0:settings.EpochCount-1)';
+topologySeeds = repmat(epochSeeds, 1, numel(values));
 armCount = numel(settings.Arms);
 taskCount = armCount * snapshotCount;
 taskSeeds = repelem(topologySeeds(:), armCount);
-taskUtils = repelem(settings.UtilValues(:), armCount * settings.EpochCount);
+taskUtils = repelem(utils(:), armCount * settings.EpochCount);
+taskLayers = repelem(layers(:), armCount * settings.EpochCount);
+taskDurations = repelem(durations(:), armCount * settings.EpochCount);
 metrics = zeros(taskCount, 4);
 clientMaps = cell(taskCount, 1);
 
 % 同一快照的四臂任务交错排列，每次迭代独立求解一个实验臂
+fprintf('开始 %s 扫描，共 %d 档，每档 %d 轮。\n', ...
+    parameter, numel(values), settings.EpochCount);
 parfor index = 1:taskCount
     armIndex = mod(index-1, armCount) + 1;
-    [armMetrics, armMap] = evaluate_arm(settings, armIndex, taskUtils(index), taskSeeds(index));
+    [armMetrics, armMap] = evaluate_arm(settings, armIndex, taskUtils(index), ...
+        taskLayers(index), taskDurations(index), taskSeeds(index));
     metrics(index,:) = armMetrics;
     clientMaps{index} = armMap;
 end
 
 outputDir = fullfile(projectDir, 'Results');
 if ~isfolder(outputDir), mkdir(outputDir); end
-outputFile = fullfile(outputDir, ...
-    sprintf('metro_fixed_four_arms_epoch%d.mat', settings.EpochCount));
-payload = build_archive(settings, topologySeeds, metrics, clientMaps, projectDir);
+% 新旧策略分开归档，沿用原有绘图脚本的文件匹配规则。
+suffix = '';
+if settings.SearchOptions.MinimizeMaxLayer, suffix = '_early'; end
+outputFile = fullfile(outputDir, sprintf('metro_fixed_four_arms_%s_epoch%d%s.mat', ...
+    tag, settings.EpochCount, suffix));
+payload = build_archive(settings, topologySeeds, metrics, clientMaps, sourceScript);
+payload.sweep_parameter = parameter;
+payload.sweep_values = values;
+payload.sweep_label = label;
+% 每一行对应一个扫描档位，每一列依照 arm_names 排列。
+payload.arm_layers = ones(numel(values), armCount);
+payload.arm_layers(:, settings.UseSnF) = repmat(layers(:), 1, nnz(settings.UseSnF));
 save(outputFile, '-struct', 'payload', '-v7');
 fprintf('四臂逐轮结果已保存到 %s\n', outputFile);
 plot_summary(payload, settings);
 end
 
-function [metrics, map] = evaluate_arm(settings, armIndex, util, seed)
+function [metrics, map] = evaluate_arm(settings, armIndex, util, numLayers, modelDuration, seed)
 %EVALUATE_ARM 按快照种子重建容量，执行一个实验臂并返回可直接汇总的指标
 startRng = rng;
 restoreRng = onCleanup(@() rng(startRng));
 rng(seed, 'twister');
 
+% 固定生成长度，避免 L 改变时拓扑消耗的随机数个数改变后续时间轴。
 [raw, ~, n] = gen_random_tsmlg_v3(settings.Topology, settings.NumNodes, ...
-    settings.NumLayers, settings.NumWaves, 1-util);
-time = gen_tsmlg_time_axis_v1(settings.NumLayers, settings.MeanInterval);
+    settings.TraceLayers, settings.NumWaves, 1-util);
+time = gen_tsmlg_time_axis_v1(settings.TraceLayers, settings.MeanInterval);
+% 先截取该档的原始轨迹，再按本档末时刻判断连续空闲窗口。
+raw = raw(:,:,1:numLayers);
+time = time(1:numLayers);
 deadline = time(end) - time(1);
-B = zeros(n, n, settings.NumLayers);
+B = zeros(n, n, numLayers);
 % 只累计从当前层起、连续空闲时长足以传完一份模型的波长
 while any(raw(:) > 0)
     wave = double(raw >= 1);
-    idle = UpdataIdleTime_v3(wave, time, n, deadline, settings.NumLayers);
-    B = B + double(idle >= settings.ModelDuration);
+    idle = UpdataIdleTime_v3(wave, time, n, deadline, numLayers);
+    B = B + double(idle >= modelDuration);
     raw = raw - wave;
 end
 
 % 先按完整时域判定波长窗口，随后 noSnF 只截取第一层
-layers = settings.ArmLayers(armIndex);
-B = B(:,:,1:layers);
+if ~settings.UseSnF(armIndex), B = B(:,:,1); end
+layers = size(B, 3);
 % 四列依次为到云人数、有效边缘组数、最晚到云层、聚合时间
 timePerModel = settings.AggregationTimePerModel;
 if settings.Hierarchical(armIndex)
@@ -99,15 +133,16 @@ else
 end
 end
 
-function payload = build_archive(settings, topologySeeds, metrics, clientMaps, projectDir)
+function payload = build_archive(settings, topologySeeds, metrics, clientMaps, sourceScript)
 %BUILD_ARCHIVE 将交错任务恢复为各臂矩阵，供 save -struct 保存为 MAT 顶层变量
 payload = struct();
-payload.schema_version = 'fixed-four-arms-v3';
-payload.source_script = fullfile(projectDir, 'test1.m');
+payload.schema_version = 'fixed-four-arms-v4';
+payload.source_script = sourceScript;
 payload.created_at = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
 payload.TopoOption = settings.Topology;
 payload.epoch_num = settings.EpochCount;
-payload.total_util = settings.UtilValues;
+payload.total_util = settings.Util;
+payload.trace_num_layers = settings.TraceLayers;
 payload.num_of_nodes = settings.NumNodes;
 payload.num_layers = settings.NumLayers;
 payload.num_wave = settings.NumWaves;
@@ -119,12 +154,11 @@ payload.base_seed = settings.BaseSeed;
 payload.agg_time_per_clients = settings.AggregationTimePerModel;
 payload.topology_seed_matrix = topologySeeds;
 payload.arm_names = cellstr(settings.Arms);
-payload.arm_layers = settings.ArmLayers;
 payload.base_round_time = settings.BaseRoundTime;
 payload.transport_time_per_layer = settings.LayerTime;
 payload.hfl_search_options = settings.SearchOptions;
 
-% 与 Topo_opt 的绘图格式一致，逐轮矩阵均为「轮次 × 利用率」
+% 每个实验臂的逐轮矩阵均为「轮次 × 扫描档位」。
 shape = size(topologySeeds);
 armCount = numel(settings.Arms);
 for index = 1:armCount
@@ -162,15 +196,16 @@ function plot_summary(payload, settings)
 metrics = {'client_num_', 'time_agg_', 'transport_time_'};
 labels = {'平均到云客户端数', '平均聚合时间', '平均传输时间'};
 for i = 1:numel(metrics)
-    plotFigure = figure('Name', ['Metro 四臂对照 - ' labels{i}]);
+    plotFigure = figure('Name', ['Metro ' payload.sweep_label ' - ' labels{i}]);
     axesHandle = axes('Parent', plotFigure);
     hold(axesHandle, 'on');
     for armIndex = 1:numel(settings.Arms)
         key = [metrics{i} settings.ArmKeys{armIndex}];
-        plot(axesHandle, payload.total_util, mean(payload.(key), 1), '-o', ...
+        plot(axesHandle, payload.sweep_values, mean(payload.(key), 1), '-o', ...
             'DisplayName', settings.Arms(armIndex));
     end
-    xlabel(axesHandle, '网络利用率');
+    xlabel(axesHandle, payload.sweep_label);
+    xticks(axesHandle, payload.sweep_values);
     ylabel(axesHandle, labels{i});
     legend(axesHandle, 'Location', 'best', 'Interpreter', 'none');
     grid(axesHandle, 'on');

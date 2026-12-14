@@ -1,9 +1,10 @@
 function out = solve_fixed_relay_mcmf(B, clients, relays, cloud, clientLimit, searchOptions)
-%SOLVE_FIXED_RELAY_MCMF 在固定候选边缘集合上用一次最小费用最大流调度。
+%SOLVE_FIXED_RELAY_MCMF 在固定候选边缘集合上预约回云路径并调度客户端。
 %   先用最短路为每个有潜在输入的边缘预约一股上云路径，再在剩余图
 %   接入客户端。允许同层先收后发及候选边缘空闲，禁止客户端直达。
 %   clientLimit 可用于已知人数配额的独立重放，默认尽量覆盖客户端。
-%   提供 searchOptions 时，先比较多套上云预约，再为最终方案求一次最小费用流。
+%   searchOptions.MinimizeMaxLayer 开启后，允许重新分组以提前最晚到云层。
+%   省略该字段、单层输入或指定部分人数配额时，沿用一次接入求解。
 
 n = size(B, 1);
 L = size(B, 3);
@@ -11,6 +12,7 @@ clients = clients(:)';
 relays = relays(:)';
 M = numel(clients);
 if nargin < 5 || isempty(clientLimit), clientLimit = M; end
+if nargin < 6, searchOptions = []; end
 validateattributes(clientLimit, {'numeric'}, {'scalar','integer','>=',0,'<=',M});
 validateattributes(B, {'numeric'}, {'real','finite','nonnegative','integer'});
 assert(size(B, 2) == n && isscalar(cloud) && ismember(cloud, 1:n));
@@ -20,22 +22,120 @@ assert(numel(unique(clients)) == M && numel(unique(relays)) == numel(relays));
 % 接入阶段沿用旧图的云端中转语义。上云预留仍在首次到达云时终止。
 % 旧图的无限存储用足够承载客户端与预约流的有限容量替代。
 G = te_graph(B, n, L, 1, 1, M + numel(relays), 0);
+optimize = isfield(searchOptions, 'MinimizeMaxLayer') && searchOptions.MinimizeMaxLayer;
+if ~optimize || L <= 1 || clientLimit < M || M == 0 || isempty(relays)
+    out = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, 0);
+    return;
+end
+
+% 第 1 层若已交付全体客户端及最多的有效组，三个目标都已到达理论界。
+maxGroups = min(M, numel(relays));
+work = struct('MaxFlowCalls', 0, 'UplinkCandidates', 0, 'BeamTruncated', false);
+[out, work] = try_deadline(G, clients, relays, cloud, 1, maxGroups, searchOptions, work);
+if isempty(out)
+    % 全时域排程给出可行的客户端名单、组数下限和截止层上限。
+    out = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, 0);
+    work = add_search_work(work, out.Search);
+    target = clients(ismember(clients, [out.ClientMap{:}]));
+    first = 1;
+    if out.Served == M && out.GroupCount == maxGroups
+        first = 2; % 同样的目标已经在第 1 层试过。
+    end
+    for deadline = first:out.MaxLayer-1
+        [trial, work] = try_deadline(G, target, relays, cloud, deadline, ...
+            out.GroupCount, searchOptions, work);
+        if isempty(trial), continue; end
+        % 短窗口全员可达只证明原名单可行。人数上界与证书沿用全时域结果。
+        trial.Search.UpperBound = out.Search.UpperBound;
+        trial.Search.OptimalCertified = out.Search.OptimalCertified;
+        trial.MCMFCalls = trial.MCMFCalls + out.MCMFCalls;
+        out = trial;
+        break;
+    end
+end
+out.Search.MaxFlowCalls = work.MaxFlowCalls;
+out.Search.UplinkCandidates = work.UplinkCandidates;
+out.Search.BeamTruncated = work.BeamTruncated;
+end
+
+function work = add_search_work(work, search)
+%ADD_SEARCH_WORK 累计所有尝试的实际搜索开销，包括未成功的短窗口。
+work.MaxFlowCalls = work.MaxFlowCalls + search.MaxFlowCalls;
+work.UplinkCandidates = work.UplinkCandidates + search.UplinkCandidates;
+work.BeamTruncated = work.BeamTruncated || search.BeamTruncated;
+end
+
+function [trial, work] = try_deadline(fullGraph, clients, relays, cloud, deadline, minGroups, options, work)
+%TRY_DEADLINE 在已生成的容量图上试探一个到云截止层，允许边缘异步收口。
+%   两类流分别独占网络时若仍无法达到配额，可以跳过本层的预约搜索。
+trial = [];
+G = fullGraph;
+G.L = deadline;
+G.NT = G.n * deadline;
+% 时空弧只在同层或指向下一层。通信弧和等待弧分段编号，须保留原下标。
+arcIds = find(fullGraph.To <= G.NT);
+G.From = fullGraph.From(arcIds);
+G.To = fullGraph.To(arcIds);
+G.Cap = fullGraph.Cap(arcIds);
+G.Cost = fullGraph.Cost(arcIds);
+
+% 代表从各物理边缘第 1 层起可一直等待，故独立的回云流给出组数上界。
+cloudNodes = cloud + (0:deadline-1) * G.n;
+work.MaxFlowCalls = work.MaxFlowCalls + 1;
+if relay_access_count(G, relays, G.Cap, cloudNodes, minGroups, 0) < minGroups
+    return;
+end
+% 接入独占网络时，已到边缘的客户端均可等到截止层再进入收集口。
+lastRelays = relays + (deadline-1) * G.n;
+M = numel(clients);
+work.MaxFlowCalls = work.MaxFlowCalls + 1;
+if relay_access_count(G, clients, G.Cap, lastRelays, M, minGroups) < M
+    return;
+end
+
+[trial, search] = solve_window(G, clients, relays, cloud, M, options, minGroups);
+work = add_search_work(work, search);
+if isempty(trial), return; end
+assert(trial.Served == M && trial.GroupCount >= minGroups && trial.MaxLayer <= deadline, ...
+    'MetroMCMF:Deadline', '提前排程未满足交付要求。');
+
+% 返回的流和预约路径统一对应调用方的完整图，包括未实际启用的预约。
+ingress = zeros(size(fullGraph.Cap));
+uplink = zeros(size(fullGraph.Cap));
+ingress(arcIds) = trial.IngressFlow;
+uplink(arcIds) = trial.UplinkFlow;
+trial.IngressFlow = ingress;
+trial.UplinkFlow = uplink;
+for j = 1:numel(relays)
+    trial.UplinkPathEdges{j} = arcIds(trial.UplinkPathEdges{j});
+end
+end
+
+function [out, search] = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, minGroups)
+%SOLVE_WINDOW 先搜索预约，只对满足本窗口交付要求的方案求一次最小费用流。
+n = G.n;
+M = numel(clients);
 plan = reserve_uplinks(G, clients, relays, cloud);
-useSearch = nargin >= 6 && ~isempty(searchOptions);
+search = [];
+useSearch = ~isempty(searchOptions);
 if useSearch
-    [plan, search] = search_relay_reservations(G, clients, relays, cloud, ...
-        clientLimit, plan, searchOptions);
+    [plan, search] = search_relay_reservations(G, clients, relays, cloud, clientLimit, plan, searchOptions, minGroups);
+    if minGroups > 0 && search.WinningClients < M
+        out = [];
+        return;
+    end
 end
 activePlan = find(plan.ReadyNode > 0);
-source = G.NT + 1;
-sink = source + 1;
 E = numel(G.From);
-from = [G.From; repmat(source, M, 1); plan.ReadyNode(activePlan)'];
-to = [G.To; clients'; repmat(sink, numel(activePlan), 1)];
-cap = [plan.Residual; ones(M, 1); repmat(M, numel(activePlan), 1)];
-cost = [G.Cost; zeros(M + numel(activePlan), 1)];
+[from, to, cap, source, sink, outlets] = relay_access_graph(G, clients, ...
+    plan.Residual, plan.ReadyNode(activePlan), minGroups);
+cost = [G.Cost; zeros(numel(from) - E, 1)];
 [flow, served, ingressCost] = mcmf_ssp(from, to, cap, cost, source, sink, clientLimit);
-outlets = E + M + (1:numel(activePlan));
+if minGroups > 0
+    % 将每个收集口的两条逻辑出弧合并，复用原来逐客户端的路径回溯。
+    flow(outlets) = flow(outlets) + flow(outlets + numel(outlets));
+    flow(E + M + numel(outlets) + 1:end) = 0;
+end
 counts = zeros(size(relays));
 counts(activePlan) = flow(outlets);
 used = find(counts > 0);
@@ -101,6 +201,8 @@ while ~isempty(remaining) && ~isempty(clients)
             reachable = nnz(any(reach, 1));
             cutBound = access_cut_bound(G, residual, clients, min(hops, [], 1), reachable);
             arrival = ceil(path(end)/n);
+            % 打分标准：字典序最大化
+            %
             score = [cutBound, reachable, nnz(reach(end, :)), layer, -arrival, -distance];
             if ~isempty(bestScore)
                 firstDifference = find(score ~= bestScore, 1);

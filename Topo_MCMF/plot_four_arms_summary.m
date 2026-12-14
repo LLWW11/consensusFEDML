@@ -1,6 +1,6 @@
 function plot_four_arms_summary(mat_file)
 %PLOT_FOUR_ARMS_SUMMARY 从四臂实验结果 MAT 文件读取结果，绘制
-%   “平均到云客户端数”与“平均传输时间”随网络利用率变化的对照图。
+%   平均到云客户端数与平均传输时间随层数、传输时长或网络利用率的变化。
 %
 % 用法:
 %   plot_four_arms_summary                            % 自动选取 Results 目录下最新的四臂结果
@@ -14,7 +14,7 @@ function plot_four_arms_summary(mat_file)
 %                     BaseRoundTime + LayerTime*max_layer 重建（与结果内 time_<key> 一致），
 %                     从而保留逐轮标准差；否则用 transport_time_<key> 或 time_<key>。
 %   传输时间不含聚合时间。若需“总时间（含聚合）”，改用 toall_time_<key>。
-%   兼容 fixed-four-arms-v2（嵌套 settings）与 v3（扁平 arm_names）两种 schema。
+%   v4 从扫描元数据读取横轴，旧归档默认按网络利用率绘图。
 %
 % 输出: 一张双面板图（±1 标准差阴影）、命令行均值±标准差表、同名 CSV 汇总表，
 %       以及 PNG（300 dpi）与 FIG 图窗，均保存在结果文件所在目录。
@@ -42,7 +42,15 @@ S = load(mat_file);
 if ~isfield(S, 'total_util')
     error('plot_four_arms_summary:MissingUtil', '结果文件缺少 total_util 字段。');
 end
-util = double(S.total_util(:))';
+if isfield(S, 'sweep_parameter')
+    axisField = S.sweep_parameter;
+    axisLabel = S.sweep_label;
+    axisValues = double(S.sweep_values(:))';
+else
+    axisField = 'util';
+    axisLabel = '网络利用率';
+    axisValues = double(S.total_util(:))';
+end
 
 clientField = 'client_num_';  clientAvg = 'cnum_';
 timeField   = 'transport_time_';  timeAvg = 'time_';
@@ -111,10 +119,10 @@ for k = 1:armCount
         key = resolve_arm_key(S, armNames{k}, clientField, clientAvg, timeField, timeAvg);
     end
     usedKeys{k} = key;
-    [clientMu{k}, clientSd{k}] = read_metric(S, [clientField key], [clientAvg key], util);
+    [clientMu{k}, clientSd{k}] = read_metric(S, [clientField key], [clientAvg key], axisValues);
     % v2 未直接保存逐轮传输时间：优先由 max_layer 逐轮矩阵按相同口径重建
     [timeMu{k}, timeSd{k}] = read_transport_metric(S, key, timeField, timeAvg, ...
-        util, baseRound, layerTime);
+        axisValues, baseRound, layerTime);
 end
 
 %% 3. 绘图
@@ -125,8 +133,8 @@ markers = {'o', 's', '^', 'd', 'v', 'p'};
 fig = figure('Name', '实验臂对照 - 平均到云客户端数与平均传输时间', ...
     'Color', 'w', 'Position', [80 80 1100 460]);
 
-panels = {clientMu, clientSd, '平均到云客户端数', '(a) 平均到云客户端数 vs 网络利用率', 'best'; ...
-          timeMu,   timeSd,   '平均传输时间 / s', '(b) 平均传输时间 vs 网络利用率',     'best'};
+panels = {clientMu, clientSd, '平均到云客户端数', ['(a) 平均到云客户端数 vs ' axisLabel], 'best'; ...
+          timeMu,   timeSd,   '平均传输时间 / s', ['(b) 平均传输时间 vs ' axisLabel], 'best'};
 
 for p = 1:2
     subplot(1, 2, p);
@@ -138,21 +146,23 @@ for p = 1:2
         colorIdx = mod(k - 1, numel(colors)) + 1;
         markerIdx = mod(k - 1, numel(markers)) + 1;
         % ±1 标准差阴影
-        xPoly = [util, fliplr(util)];
+        xPoly = [axisValues, fliplr(axisValues)];
         yPoly = [mu + sd, fliplr(mu - sd)];
         fill(xPoly, yPoly, colors{colorIdx}, 'FaceAlpha', 0.12, 'EdgeColor', 'none');
-        legendHandles(k) = plot(util, mu, ['-' markers{markerIdx}], ...
+        legendHandles(k) = plot(axisValues, mu, ['-' markers{markerIdx}], ...
             'Color', colors{colorIdx}, 'LineWidth', 1.8, 'MarkerSize', 7, ...
             'MarkerFaceColor', 'w', 'DisplayName', armNames{k});
     end
     hold off;
     grid on; box on;
     set(gca, 'FontSize', 11);
-    xlabel('网络利用率');
+    xlabel(axisLabel);
     ylabel(panels{p, 3});
     title(panels{p, 4});
     legend(legendHandles, 'Location', panels{p, 5}, 'Interpreter', 'none');
-    xlim([min(util) - 0.03, max(util) + 0.03]);
+    margin = max(0.03, 0.04 * (max(axisValues) - min(axisValues)));
+    xlim([min(axisValues) - margin, max(axisValues) + margin]);
+    if isfield(S, 'sweep_parameter'), xticks(axisValues); end
     if p == 1
         % 客户端数非负：纵轴下限固定为 0，避免标准差阴影产生负刻度
         currentYLim = ylim;
@@ -172,13 +182,13 @@ fprintf('\n已保存图片: %s\n已保存图窗: %s\n', pngName, figName);
 
 %% 4. 命令行数值表 + CSV 汇总表
 fprintf('\n均值 ± 标准差（逐轮统计）:\n');
-fprintf('%-6s', 'u');
+fprintf('%-10s', axisField);
 for k = 1:armCount
     fprintf(' | %-22s', armNames{k});
 end
 fprintf('\n');
-for j = 1:numel(util)
-    fprintf('%-6.2f', util(j));
+for j = 1:numel(axisValues)
+    fprintf('%-10g', axisValues(j));
     for k = 1:armCount
         fprintf(' | %6.2f±%-5.2f / %6.2f±%-5.2f', ...
             clientMu{k}(j), clientSd{k}(j), timeMu{k}(j), timeSd{k}(j));
@@ -190,8 +200,8 @@ fprintf('（每臂两列依次为: 到云客户端数 / 传输时间）\n');
 % 预分配单元格，避免循环内动态扩容
 varNames = cell(1, 1 + 4*armCount);
 columns  = cell(1, 1 + 4*armCount);
-varNames{1} = 'util';
-columns{1}  = util(:);
+varNames{1} = axisField;
+columns{1}  = axisValues(:);
 for k = 1:armCount
     sfx = usedKeys{k};
     offset = 2 + 4*(k-1);
@@ -268,7 +278,7 @@ error('plot_four_arms_summary:UnresolvedArmKey', ...
 end
 
 
-function [mu, sd] = read_metric(S, fullField, avgField, util)
+function [mu, sd] = read_metric(S, fullField, avgField, axisValues)
 %READ_METRIC 读取逐轮矩阵并按列求均值/标准差；缺失时退回已保存的列均值。
 if isfield(S, fullField)
     values = double(S.(fullField));
@@ -282,14 +292,14 @@ else
     error('plot_four_arms_summary:MissingMetric', ...
         '结果文件既无 %s 也无 %s 字段。', fullField, avgField);
 end
-if isscalar(mu) && numel(util) > 1
-    mu = repmat(mu, size(util));
-    sd = repmat(sd, size(util));
+if isscalar(mu) && numel(axisValues) > 1
+    mu = repmat(mu, size(axisValues));
+    sd = repmat(sd, size(axisValues));
 end
-if numel(mu) ~= numel(util)
+if numel(mu) ~= numel(axisValues)
     error('plot_four_arms_summary:DimensionMismatch', ...
-        '字段 %s 的数据点数(%d)与 total_util(%d) 不一致。', ...
-        fullField, numel(mu), numel(util));
+        '字段 %s 的数据点数(%d)与横轴档位数(%d)不一致。', ...
+        fullField, numel(mu), numel(axisValues));
 end
 mu = mu(:)';
 sd = sd(:)';
@@ -305,7 +315,7 @@ tf = (isfield(S, [clientField key]) || isfield(S, [clientAvg key])) && ...
 end
 
 
-function [mu, sd] = read_transport_metric(S, key, fullField, avgField, util, baseRound, layerTime)
+function [mu, sd] = read_transport_metric(S, key, fullField, avgField, axisValues, baseRound, layerTime)
 %READ_TRANSPORT_METRIC 读取平均传输时间。
 %   优先用逐轮 max_layer_<key> 按 baseRound + layerTime*max_layer 重建（保留逐轮方差）；
 %   其次用逐轮传输时间字段；最后退回已保存的列均值。
@@ -315,16 +325,16 @@ if isfield(S, layerField) && ~isempty(S.(layerField))
     mu = mean(transport, 1);
     sd = std(transport, 0, 1);
 else
-    [mu, sd] = read_metric(S, [fullField key], [avgField key], util);
+    [mu, sd] = read_metric(S, [fullField key], [avgField key], axisValues);
 end
-if isscalar(mu) && numel(util) > 1
-    mu = repmat(mu, size(util));
-    sd = repmat(sd, size(util));
+if isscalar(mu) && numel(axisValues) > 1
+    mu = repmat(mu, size(axisValues));
+    sd = repmat(sd, size(axisValues));
 end
-if numel(mu) ~= numel(util)
+if numel(mu) ~= numel(axisValues)
     error('plot_four_arms_summary:DimensionMismatch', ...
-        '传输时间字段 %s 的数据点数(%d)与 total_util(%d) 不一致。', ...
-        layerField, numel(mu), numel(util));
+        '传输时间字段 %s 的数据点数(%d)与横轴档位数(%d)不一致。', ...
+        layerField, numel(mu), numel(axisValues));
 end
 mu = mu(:)';
 sd = sd(:)';

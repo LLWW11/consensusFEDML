@@ -1,4 +1,11 @@
-# TSMLG 两阶段调度：逐边缘上云路径预留 + 一次最小费用流
+# TSMLG 固定边缘预约与提前到云调度
+
+三个实验入口默认开启 `SearchOptions.MinimizeMaxLayer`。多层 HFLSnF 在同一份容量图上尝试提前交付。单层 HFL、部分人数配额以及省略该选项的调用沿用原调度。下文的两阶段求解针对单个候选窗口。
+
+1. 用完整时间轴计算容量，再限制可使用的层。若第 1 层已交付全部客户端并达到有效组数上限，直接采用该排程。
+2. 否则先求原全时域排程，取实际交付的客户端名单和非空组数作为要求。从早到晚检查更短的到云截止层。边缘可以各自选择收集层，客户端可以重新分组。
+3. 先独立计算代表上云和客户端接入的最大流上界。上界不足就跳过该层。其余候选先做预约搜索，只有达到目标后才求接入最小费用流。每个收集口可直接送一股入汇，其余流量通过共享出口。设名单人数为 M，要求至少有 q 组，给共享出口设置 M−q 的容量即可在全员交付时保证至少 q 个非空组。
+4. 采用找到的首个满足要求的短窗口，否则返回全时域排程。束搜索可能漏掉可行方案。`Search.OptimalCertified` 只说明人数达到上界。`MCMFCalls` 统计整轮接入求解次数，直接成功或回退时为 1，得到原排程后再成功提前时为 2。
 
 本文梳理本目录中“两阶段”方案的实现：**第一阶段给每个固定边缘节点（relay）预留一条到云端的路径，第二阶段在剩余容量上做一次客户端接入的最小费用最大流（MCMF）**。它不是“两阶段最大流”，也不是 `HFL_SnF_v5` 那种先客户端→边缘、再边缘→云的两次独立路由。
 
@@ -6,10 +13,11 @@
 
 | 作用 | 文件/函数 |
 |---|---|
-| 实验主入口（四臂对照） | `test1.m` → `evaluate_arm` |
+| 实验主入口（四臂对照） | `test_U.m`、`test_L.m`、`test_F.m` → `run_metro_sweep.m` |
 | 两阶段求解器（总入口） | `solve_fixed_relay_mcmf.m` |
 | 第一阶段：贪心预留 | `solve_fixed_relay_mcmf.m` 内部函数 `reserve_uplinks` |
-| 第一阶段：束搜索改进 | `search_relay_reservations.m`（`build_candidates`、`access_count`） |
+| 第一阶段：束搜索改进 | `search_relay_reservations.m`（`build_candidates`、`relay_access_count`） |
+| 接入图和人数上界 | `relay_access_graph.m`、`relay_access_count.m` |
 | 时移多层图 → 时间扩展图 | `te_graph.m` |
 | 第二阶段：最小费用最大流 | `mcmf_ssp.m` |
 | 容量张量生成（波形折叠） | `gen_random_tsmlg_v3.m` + `gen_tsmlg_time_axis_v1.m` + `UpdataIdleTime_v3.m` |
@@ -17,22 +25,24 @@
 调用关系：
 
 ```
-test1.m
+run_metro_sweep.m
   └─ solve_fixed_relay_mcmf(B, clients, EdgeSet, Cloud, [], SearchOptions)
        ├─ te_graph                          % TSMLG → 时间扩展图
-       ├─ reserve_uplinks                   % 阶段1：贪心预留（默认方案）
-       ├─ search_relay_reservations         % 阶段1：束搜索改选（可选）
-       └─ mcmf_ssp                          % 阶段2：一次 MCMF
+       ├─ try_deadline                      % 短窗口的组数及人数上界筛选
+       └─ solve_window                      % 单个窗口的两阶段求解
+            ├─ reserve_uplinks              % 贪心预留
+            ├─ search_relay_reservations    % 可选束搜索
+            └─ mcmf_ssp                     % 对可接受的预约求一次接入流
 ```
 
-对照说明：`solve_three_level.m`（另一条历史路线）的文件头注释明确写了 “no uplink pre-reservation”，它把聚合时间片和客户端分配放在一起坐标下降；本文描述的是**先预留、后接入**的那条路线。
+对照说明：归档目录中的 `solve_three_level.m`（另一条历史路线）文件头注释明确写了 “no uplink pre-reservation”，它把聚合时间片和客户端分配放在一起坐标下降；本文描述的是**先预留、后接入**的那条路线。
 
 ## 2. 两阶段一览
 
 | 阶段 | 决策内容 | 容量开销 | 求解方式 |
 |---|---|---|---|
 | 第一阶段 | 为每个 relay 选一个“聚合时间片 + 上云路径 + 到云时间片” | 每条预约只占 **1 股**物理容量（代表流），与该组最终人数无关 | 最短路贪心；可选束搜索比较多个候选方案 |
-| 第二阶段 | 客户端走哪条时空路径、落在哪个 relay 的出口 | 每个客户端 1 股 | 一次 MCMF（`mcmf_ssp`，`MCMFCalls = 1`） |
+| 第二阶段 | 客户端走哪条时空路径、落在哪个 relay 的出口 | 每个客户端 1 股 | 每个通过筛选的窗口求一次 MCMF（`mcmf_ssp`） |
 
 ## 3. TSMLG 如何变成可路由的图
 
@@ -43,24 +53,24 @@ test1.m
 - **层间等待/存储弧**：`i@l → i@(l+1)`，容量 `waitCap`（`M + Q`），代价 `waitCost`（取 1）。这条弧就是“时移”：数据可以留在原地，等下一个时间片再发。
 - **云端是吸收点**：在预留用的子图里，所有从云节点出发的弧都被剔除（`available = plan.Residual > 0 & ~ismember(G.From, cloudNodes)`），并额外加一个虚拟终点 `terminal`，从每个 `cloud@l` 连一条 0 代价弧到 `terminal`。因此“到云”＝首次到达任意一层的云副本，云内不中转。
 
-容量张量 `B` 的物理含义：`test1.m` / 归档脚本先按种子生成每层可用波长，再用 `UpdataIdleTime_v3` 计算从该时间片起连续空闲时长，只有 `idle >= ModelDuration` 的波长才计入 `B(:,:,l)`。所以 `B(i,j,l)` 是**该链路在该时间片可用的传输机会条数**（整数），也是所有流量的容量单位。
+容量张量 `B` 的物理含义：`run_metro_sweep.m` / 归档脚本先按种子生成每层可用波长，再用 `UpdataIdleTime_v3` 计算从该时间片起连续空闲时长，只有 `idle >= ModelDuration` 的波长才计入 `B(:,:,l)`。所以 `B(i,j,l)` 是**该链路在该时间片可用的传输机会条数**（整数），也是所有流量的容量单位。
 
 ## 4. 第一阶段：一条上云路径是怎么“订”出来的
 
 ### 4.1 可行起始时间片
 
-对每个 relay，先在“上云子图”里判断 `relay@l` 能否到达任意 `cloud@l'`。只有可达的层才是该 relay 的候选起始时间片（`search_relay_reservations.m:17-22` 的 `viable{relay}`）。某层链路容量为 0 时，这一层自然被排除。
+对每个 relay，先在上云子图里判断 `relay@l` 能否到达截止层内的任意云副本。可达的层会进入 `search_relay_reservations.m` 中的 `viable{relay}`。代表流可以通过等待弧留到后续层再传输。
 
 ### 4.2 默认贪心：`reserve_uplinks`
 
 1. 对**尚未预约的每个 relay × 每个可行层**，在“上云子图”上跑一次 `shortestpath(relay@l, terminal)`。路径代价 = 通信跳数 + 等待片数，因此天然偏好“少绕路、少等待”的路径。
-2. 用这条路径试扣 1 股容量，然后按以下六元组打分（`solve_fixed_relay_mcmf.m:102-104`）：
+2. 用这条路径试扣 1 股容量，按 `reserve_uplinks` 中的六元组打分。
 
    ```
-   [接入割上界, 仍可达客户端数, 能到达该边缘的客户端数, 起始层, -到云层, -路径长度]
+   [接入流量上界, 仍可达客户端数, 能到达该边缘的客户端数, 起始层, -到云层, -路径长度]
    ```
 
-   含义：**优先保证“还能服务多少人”**（割上界），再看客户端可达性，最后在同等条件下偏好“更长的收集窗口（更晚的起始片）→ 更早到云 → 更短路径”。
+   含义：**优先保证“还能服务多少人”**（接入流量上界），再看客户端可达性，最后在同等条件下偏好“更长的收集窗口（更晚的起始片）→ 更早到云 → 更短路径”。
 3. 在所有 `(relay, 层)` 中取当前最优者落地：写入 `ReadyNode = relay@l`、`ArrivalLayer = 首达云层`、`PathEdges = 沿途弧`，并从 `plan.Residual` 扣掉这 1 股容量。
 4. 循环处理剩余 relay；若没有任何可行路径则提前结束，**允许部分 relay 最终空闲**（`ReadyNode = 0`）。
 
@@ -68,12 +78,12 @@ test1.m
 
 ### 4.3 束搜索改进：`search_relay_reservations`
 
-传入 `SearchOptions` 时（`test1.m` 中为 `BeamWidth = 12, PathsPerLayer = 2`），在贪心方案之外再比较一批候选预约：
+传入 `SearchOptions` 时（`run_metro_sweep.m` 中为 `BeamWidth = 12, PathsPerLayer = 2`），在贪心方案之外再比较一批候选预约：
 
 1. **生成候选**（`build_candidates`）：对每个 relay 的每个可行起始层，保留最短路，再加上“删掉主路径上某条弧后重求最短路”的绕行方案（每层最多 `PathsPerLayer` 条），并把贪心方案本身也作为候选之一。
 2. **排序**：按每个 relay 的候选数从少到多处理。
 3. **束搜索**：逐 relay 展开，`BeamWidth` 限制每层保留的状态数。
-4. **上界剪枝**（`access_count`）：把**尚未决定的 relay** 的所有可行出口都放开、并且不扣除上云容量占用，只保留已定路径的残量，计算 `客户端 → 收集口` 的最大流作为乐观上界；上界不超过当前最好解的状态直接剪掉。
+4. **上界剪枝**（`relay_access_count`）放开尚未决定的边缘的所有可行出口，仅扣除已定路径的占用，计算客户端到收集口的最大流上界。全时域搜索剪去不能增加人数的状态。短窗口还会排除达不到名单人数的状态。
 5. **收尾**：只有获胜的完整预约方案才交回 `solve_fixed_relay_mcmf`，随后做**一次** MCMF。
 
 诊断字段：`Search.UpperBound`、`Search.OptimalCertified`、`Search.BeamTruncated`、`Search.MaxFlowCalls`、`Search.UplinkCandidates`。
@@ -82,14 +92,14 @@ test1.m
 
 - **硬预留**：路径容量在残量图上直接扣掉。若某个 relay 的预留最终没有分到客户端，这 1 股容量也不会退回给第二阶段（统计 `UplinkFlow` 时只算真正有组的 relay，但残量已经扣除）。
 - **1 股代表流 ≠ 1 个客户端**：组内人数只影响出口流量与聚合时间指标，不影响上云路径占用的 1 股容量。
-- **已使用的预留与客户端流共同校验容量**：`flow(1:E) + uplinkFlow <= G.Cap`（`solve_fixed_relay_mcmf.m:48`），避免两阶段重复超卖。
+- `solve_window` 用 `flow(1:E) + uplinkFlow <= G.Cap` 校验接入与代表流共享的容量。
 
 ## 5. 第二阶段：一次 MCMF
 
 在扣完预留后的残量图上：
 
-- 源点只连到**客户端在第 1 层**的副本（`add_vnode_vedge_dissipation` 里的 `s → client@L1`；本实现中由 `solve_fixed_relay_mcmf.m:33-36` 直接把 `source → client` 接入），之后依靠层内弧和等待弧向后走。
-- 每个有预留的 relay 在 `ReadyNode` 上开一条容量 `M` 的出口弧到汇点（`outlets`）。
+- `relay_access_graph.m` 把源点连到指定客户端在第 1 层的副本，之后依靠层内弧和等待弧向后走。
+- 全时域求解时每个有预约的边缘在 `ReadyNode` 上开一条容量 `M` 的出口弧。短窗口按前述非空组数要求分为直接入汇和共享出口两条弧。
 - 一次 `mcmf_ssp` 求最小费用流，得到 `Counts`、`ClientMap`、`Served`。
 
 由此可得语义：
@@ -123,7 +133,7 @@ EdgeSet = [7 8 9 12 20 27]
 
 ### 6.2 实测示例
 
-以下路径由历史归档的 `dispatches` 解出（`metro_fixed_util_reservation_search.mat`，现位于同级归档目录 `Topo_MCMF - 副本/`；配置为 `L = 8`、`Cloud = 18`、`EdgeSet = [7 8 9 12 20 27]`，与当前 `test1.m` 的容量生成口径一致，仅轮次/利用率网格不同）。`@Lk` 表示第 k 个时间片。
+以下路径由历史归档的 `dispatches` 解出（`metro_fixed_util_reservation_search.mat`，现位于同级归档目录 `Topo_MCMF - 副本/`；配置为 `L = 8`、`Cloud = 18`、`EdgeSet = [7 8 9 12 20 27]`，与当前 `run_metro_sweep.m` 的容量生成口径一致，仅轮次/利用率网格不同）。`@Lk` 表示第 k 个时间片。
 
 **示例 A：util = 0.6，第 2 轮 —— 6 个边缘全部启用，聚合与上云同片完成**
 
@@ -162,7 +172,7 @@ EdgeSet = [7 8 9 12 20 27]
 
 ## 7. 与论文指标如何衔接
 
-`test1.m` 的 `evaluate_arm` 只从求解结果里取四个量：
+`run_metro_sweep.m` 的 `evaluate_arm` 只从求解结果里取四个量：
 
 ```matlab
 metrics = [hfl.Served, hfl.GroupCount, hfl.MaxLayer, ...
@@ -176,13 +186,22 @@ metrics = [hfl.Served, hfl.GroupCount, hfl.MaxLayer, ...
 
 ## 8. 复现与相关文件
 
-- 运行 `test1.m` 会生成 `Results/metro_fixed_four_arms_epoch<N>.mat`，内含 `client_num_*`、`group_num_*`、`max_layer_*`、`time_agg_*`、`transport_time_*`、`total_time_*` 等逐轮矩阵（形状为“轮次 × 利用率”）。
+- 分别运行以下三个脚本，每个脚本独立执行一组四臂实验，结果单独保存到 `Results`。各入口的 `settings.EpochCount` 默认设为 1000，公共配置与并行求解位于 `run_metro_sweep.m`。
+
+  | 入口脚本 | 扫描取值 | 固定条件 | 默认归档 |
+  |---|---|---|---|
+  | `test_U.m` | `util = 0.1:0.1:0.8` | `L = 8, duration = 200` | `metro_fixed_four_arms_util_L8_duration200_epoch1000_early.mat` |
+  | `test_L.m` | `L = 3:1:10` | `util = 0.6, duration = 200` | `metro_fixed_four_arms_util0p6_layers_duration200_epoch1000_early.mat` |
+  | `test_F.m` | `duration = 50:50:500` | `util = 0.6, L = 8` | `metro_fixed_four_arms_util0p6_duration_L8_epoch1000_early.mat` |
+
+- 三组的同一轮共用种子。复现时，先按归档的 `trace_num_layers` 生成原始波长状态和时间轴，截取前 L 层，按第 L 层的时刻计算空闲窗口，再用该档的 duration 筛选容量。noSnF 只从筛选后的容量图取第一层。三组在 util 为 0.6、L 为 8、duration 为 200 的交点使用相同的网络快照。
+- v4 归档中 `total_util` 在 U 组为利用率向量，在 L、F 组为标量，`sweep_parameter` 和 `sweep_values` 标识横轴。各臂逐轮矩阵按轮次 × 扫描档位排列，`arm_layers` 按档位 × 实验臂排列。`plot_four_arms_summary` 可传入任一归档路径生成该组对照图和 CSV，省略路径时处理最新一份归档。历史利用率归档仍按利用率绘制。
 - 只想验证单轮两阶段求解：
 
   ```matlab
-  opts = struct('BeamWidth', 12, 'PathsPerLayer', 2);
+  opts = struct('BeamWidth', 12, 'PathsPerLayer', 2, 'MinimizeMaxLayer', true);
   ev = solve_fixed_relay_mcmf(B, clients, [7 8 9 12 20 27], 18, [], opts);
-  disp([ev.ActiveRelays(:), ev.ReadyLayer(:), ev.ArrivalLayer(:), ev.Counts(:)]);
+  disp([[7; 8; 9; 12; 20; 27], ev.ReadyLayer(:), ev.ArrivalLayer(:), ev.Counts(:)]);
   ```
 
   其中 `B` 为 `n×n×L` 容量张量，`clients = setdiff(1:38, 18)`。
