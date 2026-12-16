@@ -53,7 +53,7 @@ __pycache__/
 /HFLSnF_KG_v6/data/
 /HFLSnF_KG_v6/assets/topologies/*.mat
 fig-*.png
-/多跳协作推理/figures/
+/多跳协作推理
 /MultiHop_Test
 /probe*
 /2Wiki*
