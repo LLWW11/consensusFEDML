@@ -1,10 +1,15 @@
-function run_metro_sweep(settings, parameter, sourceScript)
+function outputFile = run_metro_sweep(settings, parameter, sourceScript)
 %RUN_METRO_SWEEP 按入口指定的拓扑与参数运行四臂实验，归档后绘图。
 % 同一轮的各档参数与四个实验臂共用随机轨迹，noSnF 仅使用第一层。
 projectDir = fileparts(mfilename('fullpath'));
 startDir = pwd;
 restoreDirectory = onCleanup(@() cd(startDir));
 cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数
+if ~isfield(settings,'OutputDir'), settings.OutputDir = fullfile(projectDir,'Results'); end
+if ~isfield(settings,'PlotSummary'), settings.PlotSummary = true; end
+if ~isfield(settings,'Resume'), settings.Resume = false; end
+if ~isfield(settings,'Workers'), settings.Workers = Inf; end
+validateattributes(settings.EpochCount,{'numeric'},{'scalar','integer','positive','finite'});
 
 % 沿用 Topo_other 各拓扑 test1 的节点编号和固定边缘集合。
 if ~isfield(settings,'Topology'), settings.Topology = 'Metro'; end
@@ -67,55 +72,77 @@ switch parameter
     otherwise
         error('MetroMCMF:UnknownSweep', '未知扫描参数 %s。', parameter);
 end
-% 将两个固定参数扩展到每个扫描档位，按档位、轮次、实验臂展开。
+% 与两阶段对照一致，每个档位按快照并行，每轮四臂在同一进程依次运行。
 utils = settings.Util .* ones(size(values));
 layers = settings.NumLayers .* ones(size(values));
 durations = settings.ModelDuration .* ones(size(values));
-snapshotShape = [settings.EpochCount, numel(values)];
-snapshotCount = prod(snapshotShape);
 epochSeeds = settings.BaseSeed + (0:settings.EpochCount-1)';
 topologySeeds = repmat(epochSeeds, 1, numel(values));
-armCount = numel(settings.Arms);
-taskCount = armCount * snapshotCount;
-taskSeeds = repelem(topologySeeds(:), armCount);
-taskUtils = repelem(utils(:), armCount * settings.EpochCount);
-taskLayers = repelem(layers(:), armCount * settings.EpochCount);
-taskDurations = repelem(durations(:), armCount * settings.EpochCount);
-metrics = zeros(taskCount, 4);
-clientMaps = cell(taskCount, 1);
-
-% 同一快照的四臂任务交错排列，每次迭代独立求解一个实验臂
-fprintf('开始 %s 扫描，共 %d 档，每档 %d 轮。\n', ...
-    parameter, numel(values), settings.EpochCount);
-parfor index = 1:taskCount
-    armIndex = mod(index-1, armCount) + 1;
-    [armMetrics, armMap] = evaluate_arm(settings, armIndex, taskUtils(index), ...
-        taskLayers(index), taskDurations(index), taskSeeds(index));
-    metrics(index,:) = armMetrics;
-    clientMaps{index} = armMap;
-end
-
-outputDir = fullfile(projectDir, 'Results');
+outputDir = settings.OutputDir;
 if ~isfolder(outputDir), mkdir(outputDir); end
 % 新旧策略分开归档，沿用原有绘图脚本的文件匹配规则。
 suffix = '';
 if settings.SearchOptions.MinimizeMaxLayer, suffix = '_early'; end
-outputFile = fullfile(outputDir, sprintf('%s_fixed_four_arms_%s_epoch%d%s.mat', ...
-    settings.Topology, tag, settings.EpochCount, suffix));
-payload = build_archive(settings, topologySeeds, metrics, clientMaps, sourceScript);
+stem = sprintf('%s_fixed_four_arms_%s_epoch%d%s_timed', ...
+    settings.Topology, tag, settings.EpochCount, suffix);
+outputFile = fullfile(outputDir,[stem '.mat']);
+parts = fullfile(outputDir,'checkpoints',stem);
+if settings.Resume && ~isfolder(parts), mkdir(parts); end
+settings.MatlabVersion = version;
+records = cell(size(topologySeeds));
+poolSizes = zeros(size(values));
+for col = 1:numel(values)
+    part = fullfile(parts,sprintf('part_%02d.mat',col));
+    config = struct('settings',settings,'parameter',parameter,'index',col,'seeds',epochSeeds);
+    if settings.Resume && isfile(part)
+        saved = load(part);
+        assert(isequaln(saved.config,config) && numel(saved.block)==settings.EpochCount,...
+            'MetroMCMF:Mismatch','检查点配置不匹配，请改用新的结果目录。');
+        records(:,col) = saved.block;
+        poolSizes(col) = saved.poolSize;
+        fprintf('%s %s=%g 已恢复。\n',settings.Topology,parameter,values(col));
+        continue;
+    end
+    fprintf('%s %s=%g 开始 %d 轮。\n',settings.Topology,parameter,values(col),settings.EpochCount);
+    block = cell(settings.EpochCount,1);
+    util = utils(col); L = layers(col); duration = durations(col);
+    parfor (j = 1:settings.EpochCount, settings.Workers)
+        block{j} = evaluate_snapshot(settings,util,L,duration,epochSeeds(j));
+    end
+    pool = gcp('nocreate');
+    poolSize = 0;
+    if ~isempty(pool), poolSize = pool.NumWorkers; end
+    if settings.Resume
+        save_complete(part,struct('config',config,'block',{block},'poolSize',poolSize));
+    end
+    poolSizes(col) = poolSize;
+    records(:,col) = block;
+end
+% 恢复原有的档位、轮次、实验臂顺序，保持所有历史指标与映射字段不变。
+rows = [records{:}];
+payload = build_archive(settings, topologySeeds, vertcat(rows.metrics), vertcat(rows.maps), sourceScript);
+payload.pool_size = poolSizes;
 payload.sweep_parameter = parameter;
 payload.sweep_values = values;
 payload.sweep_label = label;
 % 每一行对应一个扫描档位，每一列依照 arm_names 排列。
-payload.arm_layers = ones(numel(values), armCount);
+payload.arm_layers = ones(numel(values), numel(settings.Arms));
 payload.arm_layers(:, settings.UseSnF) = repmat(layers(:), 1, nnz(settings.UseSnF));
-save(outputFile, '-struct', 'payload', '-v7');
+save_complete(outputFile,payload);
 fprintf('四臂逐轮结果已保存到 %s\n', outputFile);
-plot_summary(payload, settings);
+if settings.PlotSummary, plot_summary(payload, settings); end
 end
 
-function [metrics, map] = evaluate_arm(settings, armIndex, util, numLayers, modelDuration, seed)
-%EVALUATE_ARM 按快照种子重建容量，执行一个实验臂并返回可直接汇总的指标
+function save_complete(file,data)
+%SAVE_COMPLETE 同目录写完临时文件才替换目标，避免中断后读取残缺文件。
+temp = [tempname(fileparts(file)) '.mat'];
+save(temp,'-struct','data','-v7');
+[ok,msg] = movefile(temp,file,'f');
+assert(ok,'%s',msg);
+end
+
+function row = evaluate_snapshot(settings, util, numLayers, modelDuration, seed)
+%EVALUATE_SNAPSHOT 按轮次种子构建一次容量图，四臂共享该输入。
 startRng = rng;
 restoreRng = onCleanup(@() rng(startRng));
 rng(seed, 'twister');
@@ -137,30 +164,48 @@ while any(raw(:) > 0)
     raw = raw - wave;
 end
 
-% 先按完整时域判定波长窗口，随后 noSnF 只截取第一层
-if ~settings.UseSnF(armIndex), B = B(:,:,1); end
+row.metrics = zeros(numel(settings.Arms),9);
+row.maps = cell(numel(settings.Arms),1);
+for armIndex = 1:numel(settings.Arms)
+    % 单层截取位于计时区间之外，和两阶段程序相同。
+    layers = 1;
+    if settings.UseSnF(armIndex), layers = numLayers; end
+    [row.metrics(armIndex,:),row.maps{armIndex}] = evaluate_arm(settings,armIndex,B(:,:,1:layers),util);
+end
+end
+
+function [metrics,map] = evaluate_arm(settings,armIndex,B,util)
+%EVALUATE_ARM 只计求解器自身的墙钟时间，含内部建图、路径回溯和所有试探。
+n = size(B,1);
 layers = size(B, 3);
-% 四列依次为到云人数、有效边缘组数、最晚到云层、聚合时间
 timePerModel = settings.AggregationTimePerModel;
 if settings.Hierarchical(armIndex)
     clients = setdiff(1:n, settings.Cloud);
+    timer = tic;
     hfl = solve_fixed_relay_mcmf(B, clients, settings.EdgeSet, ...
         settings.Cloud, [], settings.SearchOptions);
+    elapsed = toc(timer);
     metrics = [hfl.Served, hfl.GroupCount, hfl.MaxLayer, ...
-        (max([0 hfl.Counts]) + hfl.GroupCount) * timePerModel];
+        (max([0 hfl.Counts]) + hfl.GroupCount) * timePerModel, elapsed, ...
+        hfl.Search.MaxFlowCalls, hfl.MCMFCalls, hfl.Search.UplinkCandidates, hfl.Search.BeamTruncated];
     map = hfl.ClientMap;
 else
     waitCapacity = 0;
     if layers > 1, waitCapacity = inf; end
+    timer = tic;
     [count, lastLayer, map] = CommonFL_v3(B, layers, n, waitCapacity, util, settings.Cloud);
-    metrics = [count, 0, lastLayer, count * timePerModel];
+    elapsed = toc(timer);
+    metrics = [count, 0, lastLayer, count * timePerModel, elapsed, 1, 0, 0, 0];
 end
 end
 
 function payload = build_archive(settings, topologySeeds, metrics, clientMaps, sourceScript)
 %BUILD_ARCHIVE 将交错任务恢复为各臂矩阵，供 save -struct 保存为 MAT 顶层变量
 payload = struct();
-payload.schema_version = 'fixed-four-arms-v4';
+payload.schema_version = 'fixed-four-arms-v5-timed';
+payload.matlab_version = settings.MatlabVersion;
+payload.worker_limit = settings.Workers;
+payload.timing_scope = 'solver_call_wall_seconds';
 payload.source_script = sourceScript;
 payload.created_at = char(datetime('now', 'Format', 'yyyy-MM-dd HH:mm:ss'));
 payload.TopoOption = settings.Topology;
@@ -200,6 +245,18 @@ for index = 1:armCount
     payload.(['time_agg_' key]) = aggTimes;
     payload.(['transport_time_' key]) = transportTimes;
     payload.(['total_time_' key]) = totalTimes;
+    % 独立保存实测耗时，不参与模拟时间计算。
+    seconds = reshape(metrics(rows,5),shape);
+    payload.(['solver_seconds_' key]) = seconds;
+    payload.(['solver_mean_seconds_' key]) = mean(seconds,1);
+    payload.(['solver_median_seconds_' key]) = median(seconds,1);
+    payload.(['solver_p95_seconds_' key]) = prctile(seconds,95,1);
+    payload.(['maxflow_calls_' key]) = reshape(metrics(rows,6),shape);
+    payload.(['mcmf_calls_' key]) = reshape(metrics(rows,7),shape);
+    if settings.Hierarchical(index)
+        payload.(['uplink_candidates_' key]) = reshape(metrics(rows,8),shape);
+        payload.(['beam_truncated_' key]) = logical(reshape(metrics(rows,9),shape));
+    end
     payload.(['cnum_' key]) = mean(counts, 1);
     payload.(['enum_' key]) = mean(groups, 1);
     payload.(['mlayer_' key]) = mean(maxLayers, 1);
