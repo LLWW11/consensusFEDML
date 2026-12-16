@@ -58,5 +58,6 @@ fig-*.png
 /probe*
 /2Wiki*
 /Topo_verify
+*/Results
 
 *.pdf

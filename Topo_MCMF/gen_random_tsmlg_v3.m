@@ -53,7 +53,7 @@ elseif strcmp(TopoOption,'OPEN')
         0,0,1,0,0,1,0,0,0,0,1,0,0,0,0,0,1,0,1;
         0,0,1,1,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0;
         ]; 
-elseif strcmp(TopoOption,'USNET')
+elseif any(strcmp(TopoOption,{'USNET','USNET9'}))
     num_of_nodes = 24;
     adj_mat = [      %24-node 43-link USNET network
         0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0;
@@ -123,6 +123,9 @@ elseif strcmp(TopoOption,'Metro')
         0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	1	0	0	0	0	0	0	0	1	0	0;
         0	1	0	0	0	0	1	1	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0	0;
         ]; 
+elseif any(strcmp(TopoOption,{'Germany50','TA2'}))
+    adj_mat = topology_links(TopoOption);
+    num_of_nodes = size(adj_mat,1);
 else % 如果不是预定义选项,生成一个随机的邻接矩阵，且确保每一个节点都不是孤立的
     degree_node = 0;
     while ~(isempty(find(degree_node <= 1, 1)))
@@ -160,5 +163,25 @@ end
 TSML_BdwMat = tsmlg;
 
 end
-% function [TSML_BdwMat, adj_mat, num_of_nodes] = gen_random_tsmlg_v3(TopoOption,num_of_nodes,num_layers,num_wave,percent)
+
+function adj = topology_links(name)
+%TOPOLOGY_LINKS 按原始编号构造双向邻接矩阵，每个并行进程只读一次表。
+persistent cache
+if isfield(cache,name)
+    adj = cache.(name);
+    return;
+end
+folder = fullfile(fileparts(mfilename('fullpath')),'topologies');
+nodes = readtable(fullfile(folder,[name '_nodes.csv']));
+links = readtable(fullfile(folder,[name '_links.csv']));
+n = height(nodes);
+assert(isequal(sort(nodes.NumericID),(1:n)'),'节点编号必须连续且从 1 开始。');
+edges = [links.SourceID links.TargetID];
+assert(all(ismember(edges(:),1:n)) && all(edges(:,1)~=edges(:,2)), '链路端点无效。');
+adj = zeros(n);
+adj(sub2ind([n n],edges(:,1),edges(:,2))) = 1;
+adj = max(adj,adj');
+assert(nnz(adj)==2*height(links) && max(conncomp(graph(adj)))==1,'链路重复或拓扑不连通。');
+cache.(name) = adj;
+end
 
