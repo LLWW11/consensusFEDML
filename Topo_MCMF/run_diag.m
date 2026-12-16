@@ -1,0 +1,11 @@
+addpath('D:/1/1myworkcode/Topo_opt');
+c = make_case(struct('Util',0.6));
+d = diag_phase(c);
+fprintf('MF1=%d  phase1_total=%d  MF2=%d\n', d.MF1, d.Phase1Total, d.MF2);
+fprintf('vd edges (Edge_list): %s\n', mat2str(d.EdgeListVD));
+fprintf('vd node ids         : %s\n', mat2str(d.ActualListVD));
+fprintf('vd weights          : %s\n', mat2str(d.WeightVD));
+fprintf('AggEdge             : %s\n', mat2str(d.AggEdge));
+fprintf('relay per client    : %s\n', mat2str(d.ClientRelay));
+fprintf('layer per client    : %s\n', mat2str(d.ClientLayer));
+fprintf('clientNum per pos   : %s  served=%d\n', mat2str(d.ClientNum), d.Served);

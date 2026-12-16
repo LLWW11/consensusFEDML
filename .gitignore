@@ -46,11 +46,17 @@ __pycache__/
 /HFLSnF_KG_v5/artifacts/
 /HFLSnF_KG_v5/data/KGDatasets/
 /Topo_new/backup_single_solve_*/
-
+/HFLSnF_KG*/figures
+.dsh-ops
 # --- 结果/数据/图表产物不提交（2026-12-02 建 desktop 分支） ---
 /HFLSnF_KG_v6/results/
 /HFLSnF_KG_v6/data/
 /HFLSnF_KG_v6/assets/topologies/*.mat
 fig-*.png
 /多跳协作推理/figures/
+/MultiHop_Test
+/probe*
+/2Wiki*
+/Topo_verify
+
 *.pdf
