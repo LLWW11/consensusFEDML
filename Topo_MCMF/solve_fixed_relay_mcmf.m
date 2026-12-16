@@ -191,10 +191,12 @@ while ~isempty(remaining) && ~isempty(clients)
             path = path(1:end-1);
             edges = full(arcId(sub2ind([G.NT G.NT], path(1:end-1), path(2:end))));
             residual = plan.Residual;
-            residual(edges) = residual(edges) - 1;
-            hasCapacity = residual > 0;
+            residual(edges) = residual(edges) - 1;  % 试扣当前候选路径 1 股
+            hasCapacity = residual > 0;             % 只留还有容量的弧
+            % 每条弧 u→v 反成 v→u,且不带权重
             reverse = digraph(G.To(hasCapacity), G.From(hasCapacity), [], G.NT);
-            outlets = [plan.ReadyNode(plan.ReadyNode > 0), node];
+            
+            outlets = [plan.ReadyNode(plan.ReadyNode > 0), node];% 从 outlet 出发做 BFS
             hops = distances(reverse, outlets, 1:G.NT);
             reach = isfinite(hops(:, clients));
             if ~any(reach(end, :)), continue; end
@@ -215,10 +217,10 @@ while ~isempty(remaining) && ~isempty(clients)
     end
     if isempty(bestScore), break; end
     j = best.RelayIndex;
-    plan.ReadyNode(j) = best.Node;
-    plan.ArrivalLayer(j) = best.Arrival;
-    plan.PathEdges{j} = best.PathEdges;
-    plan.Residual = best.Residual;
+    plan.ReadyNode(j) = best.Node;          % 边缘聚合对应的时空节点
+    plan.ArrivalLayer(j) = best.Arrival;    % 首次到达云端的时间层
+    plan.PathEdges{j} = best.PathEdges;     % 经过的时空弧编号
+    plan.Residual = best.Residual;          % 扣除已预约容量后的剩余容量
     remaining(remaining == j) = [];
 end
 end
@@ -228,7 +230,7 @@ function bound = access_cut_bound(G, residual, clients, hops, reachable)
 %   每层割都把全部接收口放在汇侧。割容量包括进入汇侧的物理弧，
 %   以及本身位于汇侧的客户端各自的一股虚拟源流量。
 
-bound = reachable;
+bound = reachable; % 初始上界 = 可达客户端数
 finite = hops(isfinite(hops));
 for radius = 0:max(finite)
     sinkSide = hops <= radius;

@@ -1,19 +1,43 @@
 function run_metro_sweep(settings, parameter, sourceScript)
-%RUN_METRO_SWEEP 按入口指定的参数运行一组 Metro 四臂实验，归档后绘图。
+%RUN_METRO_SWEEP 按入口指定的拓扑与参数运行四臂实验，归档后绘图。
 % 同一轮的各档参数与四个实验臂共用随机轨迹，noSnF 仅使用第一层。
 projectDir = fileparts(mfilename('fullpath'));
 startDir = pwd;
 restoreDirectory = onCleanup(@() cd(startDir));
 cd(projectDir); % 固定解析本目录的拓扑生成和 FL 函数
 
-settings.Topology = 'Metro';
+% 沿用 Topo_other 各拓扑 test1 的节点编号和固定边缘集合。
+if ~isfield(settings,'Topology'), settings.Topology = 'Metro'; end
+names = {'Metro','OPEN','USNET9','USNET','Germany50','TA2'};
+idx = find(strcmpi(strtrim(settings.Topology),names),1);
+assert(~isempty(idx),'Topo:UnknownName','未知拓扑，请选择 %s。',strjoin(names,', '));
+settings.Topology = names{idx};
+switch settings.Topology
+    case 'Metro'
+        settings.NumNodes = 38;
+        settings.Cloud = 18;
+        settings.EdgeSet = [7 8 9 12 20 27];
+    case 'OPEN'
+        settings.NumNodes = 19;
+        settings.Cloud = 18;
+        settings.EdgeSet = [2 10 13 16];
+    case {'USNET9','USNET'}
+        settings.NumNodes = 24;
+        settings.Cloud = 9;
+        settings.EdgeSet = [2 14 15 16];
+    case 'Germany50'
+        settings.NumNodes = 50;
+        settings.Cloud = 26;
+        settings.EdgeSet = [5 9 12 15 17 22 23 32 33 36 45 50];
+    case 'TA2'
+        settings.NumNodes = 65;
+        settings.Cloud = 30;
+        settings.EdgeSet = [2 6 7 13 16 20 21 25 27 31 32 38 39 42 46 47 50 53 55 59];
+end
 % 三个入口都生成至少 10 层，确保默认交点的时间轴和链路状态一致。
 settings.TraceLayers = max([10, settings.NumLayers]);
-settings.NumNodes = 38;
 settings.NumWaves = 5;
 settings.MeanInterval = 100;
-settings.EdgeSet = [7 8 9 12 20 27];
-settings.Cloud = 18;
 settings.BaseSeed = 20260711;
 settings.LayerTime = 16;
 settings.BaseRoundTime = 100;
@@ -76,8 +100,8 @@ if ~isfolder(outputDir), mkdir(outputDir); end
 % 新旧策略分开归档，沿用原有绘图脚本的文件匹配规则。
 suffix = '';
 if settings.SearchOptions.MinimizeMaxLayer, suffix = '_early'; end
-outputFile = fullfile(outputDir, sprintf('metro_fixed_four_arms_%s_epoch%d%s.mat', ...
-    tag, settings.EpochCount, suffix));
+outputFile = fullfile(outputDir, sprintf('%s_fixed_four_arms_%s_epoch%d%s.mat', ...
+    settings.Topology, tag, settings.EpochCount, suffix));
 payload = build_archive(settings, topologySeeds, metrics, clientMaps, sourceScript);
 payload.sweep_parameter = parameter;
 payload.sweep_values = values;
@@ -196,7 +220,7 @@ function plot_summary(payload, settings)
 metrics = {'client_num_', 'time_agg_', 'transport_time_'};
 labels = {'平均到云客户端数', '平均聚合时间', '平均传输时间'};
 for i = 1:numel(metrics)
-    plotFigure = figure('Name', ['Metro ' payload.sweep_label ' - ' labels{i}]);
+    plotFigure = figure('Name', [settings.Topology ' ' payload.sweep_label ' - ' labels{i}]);
     axesHandle = axes('Parent', plotFigure);
     hold(axesHandle, 'on');
     for armIndex = 1:numel(settings.Arms)
