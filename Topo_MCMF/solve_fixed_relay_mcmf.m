@@ -1,10 +1,11 @@
-function out = solve_fixed_relay_mcmf(B, clients, relays, cloud, clientLimit, searchOptions)
+function out = solve_fixed_relay_mcmf(B, clients, relays, cloud, clientLimit, searchOptions, acceptedPlan)
 %SOLVE_FIXED_RELAY_MCMF 在固定候选边缘集合上预约回云路径并调度客户端。
 %   先用最短路为每个有潜在输入的边缘预约一股上云路径，再在剩余图
 %   接入客户端。允许同层先收后发及候选边缘空闲，禁止客户端直达。
 %   clientLimit 可用于已知人数配额的独立重放，默认尽量覆盖客户端。
 %   searchOptions.MinimizeMaxLayer 开启后，允许重新分组以提前最晚到云层。
 %   省略该字段、单层输入或指定部分人数配额时，沿用一次接入求解。
+%   动态搜索内部可传入已评分的完整预约，直接求接入流并复用保名单提前流程。
 
 n = size(B, 1);
 L = size(B, 3);
@@ -23,7 +24,16 @@ assert(numel(unique(clients)) == M && numel(unique(relays)) == numel(relays));
 % 旧图的无限存储用足够承载客户端与预约流的有限容量替代。
 G = te_graph(B, n, L, 1, 1, M + numel(relays), 0);
 optimize = isfield(searchOptions, 'MinimizeMaxLayer') && searchOptions.MinimizeMaxLayer;
-if ~optimize || L <= 1 || clientLimit < M || M == 0 || isempty(relays)
+replay = nargin >= 7 && ~isempty(acceptedPlan);
+if replay
+    assert(clientLimit == M && ~isempty(searchOptions),'动态预约需要完整客户端集合和搜索配置。');
+    plan = check_plan(G,relays,cloud,acceptedPlan);
+    search = struct('WinningClients',plan.Served,'UpperBound',plan.UpperBound, ...
+        'OptimalCertified',plan.Served==plan.UpperBound,'MaxFlowCalls',0, ...
+        'UplinkCandidates',0,'BeamTruncated',false);
+    out = solve_ingress(G,clients,relays,clientLimit,plan,search,0);
+    if ~optimize || L<=1 || out.Served==0, return; end
+elseif ~optimize || L <= 1 || clientLimit < M || M == 0 || isempty(relays)
     out = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, 0);
     return;
 end
@@ -31,14 +41,18 @@ end
 % 第 1 层若已交付全体客户端及最多的有效组，三个目标都已到达理论界。
 maxGroups = min(M, numel(relays));
 work = struct('MaxFlowCalls', 0, 'UplinkCandidates', 0, 'BeamTruncated', false);
-[out, work] = try_deadline(G, clients, relays, cloud, 1, maxGroups, searchOptions, work);
-if isempty(out)
+if ~replay
+    [out, work] = try_deadline(G, clients, relays, cloud, 1, maxGroups, searchOptions, work);
+end
+if replay || isempty(out)
     % 全时域排程给出可行的客户端名单、组数下限和截止层上限。
-    out = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, 0);
+    if ~replay
+        out = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, 0);
+    end
     work = add_search_work(work, out.Search);
     target = clients(ismember(clients, [out.ClientMap{:}]));
     first = 1;
-    if out.Served == M && out.GroupCount == maxGroups
+    if ~replay && out.Served == M && out.GroupCount == maxGroups
         first = 2; % 同样的目标已经在第 1 层试过。
     end
     for deadline = first:out.MaxLayer-1
@@ -56,6 +70,26 @@ end
 out.Search.MaxFlowCalls = work.MaxFlowCalls;
 out.Search.UplinkCandidates = work.UplinkCandidates;
 out.Search.BeamTruncated = work.BeamTruncated;
+end
+
+function plan = check_plan(G,relays,cloud,plan)
+%CHECK_PLAN 按物理弧编号重建容量，防止替换边缘后沿用旧索引或错误扣量。
+assert(numel(plan.ReadyNode)==numel(relays) && numel(plan.PathEdges)==numel(relays));
+plan.Residual = G.Cap;
+for k=1:numel(relays)
+    p = plan.PathEdges{k}(:);
+    if isempty(p)
+        assert(plan.ReadyNode(k)==0 && plan.ArrivalLayer(k)==0);
+        continue
+    end
+    assert(numel(unique(p))==numel(p) && G.From(p(1))==plan.ReadyNode(k));
+    assert(mod(plan.ReadyNode(k)-1,G.n)+1==relays(k));
+    assert(all(G.To(p(1:end-1))==G.From(p(2:end))));
+    assert(all(mod(G.From(p)-1,G.n)+1~=cloud) && mod(G.To(p(end))-1,G.n)+1==cloud);
+    assert(ceil(G.To(p(end))/G.n)==plan.ArrivalLayer(k));
+    plan.Residual(p)=plan.Residual(p)-1;
+end
+assert(all(plan.Residual>=0),'动态回云预约超过容量。');
 end
 
 function work = add_search_work(work, search)
@@ -113,7 +147,6 @@ end
 
 function [out, search] = solve_window(G, clients, relays, cloud, clientLimit, searchOptions, minGroups)
 %SOLVE_WINDOW 先搜索预约，只对满足本窗口交付要求的方案求一次最小费用流。
-n = G.n;
 M = numel(clients);
 plan = reserve_uplinks(G, clients, relays, cloud);
 search = [];
@@ -125,6 +158,14 @@ if useSearch
         return;
     end
 end
+out = solve_ingress(G,clients,relays,clientLimit,plan,search,minGroups);
+end
+
+function out = solve_ingress(G,clients,relays,clientLimit,plan,search,minGroups)
+%SOLVE_INGRESS 共用固定与动态预约的接入求解、物理容量检查及名单回溯。
+n = G.n;
+M = numel(clients);
+useSearch = ~isempty(search);
 activePlan = find(plan.ReadyNode > 0);
 E = numel(G.From);
 [from, to, cap, source, sink, outlets] = relay_access_graph(G, clients, ...
