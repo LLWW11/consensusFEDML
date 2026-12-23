@@ -11,7 +11,7 @@ DATA = ROOT / 'data'
 OLD = Path(r'D:\1\1myworkcode\Topo_MCMF\对照\对比2\data\per_snapshot.csv')
 TOPO = ['Metro', 'OPEN', 'USNET', 'Germany50', 'TA2']
 U = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
-SCHEMES = ['Fixed2', 'HistFixed', 'HistDyn', 'MCMFFixed', 'MCMFDyn', 'Dyn2S']
+SCHEMES = ['Fixed2', 'MCMFFixed', 'MCMFDyn', 'Dyn2S']
 SAME = ['Fixed2', 'MCMFFixed', 'MCMFDyn', 'Dyn2S']
 FIXED_EDGES = {'Metro': 6, 'OPEN': 4, 'USNET': 4, 'Germany50': 12, 'TA2': 20}
 
@@ -19,11 +19,14 @@ old = pd.read_csv(OLD)
 new = pd.read_csv(DATA / 'new_dynamic_two_stage.csv')
 df = old.merge(new, on=['Topology', 'U', 'Round'], how='inner', suffixes=('', '_new'))
 assert len(df) == 40000
-df.to_csv(DATA / 'per_snapshot.csv', index=False)
 assert (df['Fixed2_Served'].values == df['Dyn2S_FixedServed'].values).all()
 assert (df['Fixed2_Groups'].values == df['Dyn2S_FixedGroups'].values).all()
 assert (df['Fixed2_MaxLayer'].values == df['Dyn2S_FixedMaxLayer'].values).all()
 assert np.allclose(df['Fixed2_Transport'].values, df['Dyn2S_FixedTransport'].values)
+# 去掉历史批（HistDyn / HistFixed）列：本报告只保留服务器同批四方案。
+HIST_COLS = [c for c in df.columns if c.startswith(('HistDyn_', 'HistFixed_'))]
+df = df.drop(columns=HIST_COLS)
+df.to_csv(DATA / 'per_snapshot.csv', index=False)
 # timing column names used by the helper functions
 df['Fixed2_SolverMs'] = df['Fixed2_SolverMs']
 df['Dyn2S_SolverMs'] = df['Dyn2S_Ms']
@@ -136,15 +139,15 @@ for t in TOPO:
                 row['Dyn2S_Attempts'] = float((g['Dyn2S_AttemptsOpen'] + g['Dyn2S_AttemptsSwap'] + g['Dyn2S_AttemptsClose']).mean())
         rows.append(row)
 cells = pd.DataFrame(rows)
-cells.to_csv(DATA / '五方案分档统计.csv', index=False)
+cells.to_csv(DATA / '四方案分档统计.csv', index=False)
 
 # by U (mean over topologies)
 by_u = cells.groupby('U').mean(numeric_only=True).reset_index()
-by_u.to_csv(DATA / '五方案分利用率汇总.csv', index=False)
+by_u.to_csv(DATA / '四方案分利用率汇总.csv', index=False)
 
 # by topology (mean over U)
 by_t = cells.groupby('Topology').mean(numeric_only=True).reset_index()
-by_t.to_csv(DATA / '五方案分拓扑汇总.csv', index=False)
+by_t.to_csv(DATA / '四方案分拓扑汇总.csv', index=False)
 
 
 # ---------------- paired statistics ----------------
@@ -186,9 +189,9 @@ def pair_stats(a, b, mask=None):
     return out
 
 
-pair_keys = [('Dyn2S', 'Fixed2'), ('Dyn2S', 'MCMFDyn'), ('Dyn2S', 'HistDyn'), ('MCMFDyn', 'Fixed2')]
+pair_keys = [('Dyn2S', 'Fixed2'), ('Dyn2S', 'MCMFDyn'), ('MCMFDyn', 'Fixed2')]
 overall_pairs = {f'{a} - {b}': pair_stats(a, b) for a, b in pair_keys}
-# by U for the three new-data pairs and MCMFDyn vs Fixed2
+# by U for the three same-batch pairs
 pair_rows = []
 for a, b in pair_keys:
     key = f'{a} - {b}'
@@ -201,7 +204,7 @@ for a, b in pair_keys:
     p.update({'pair': key, 'U': 'ALL'})
     pair_rows.append(p)
 paired = pd.DataFrame(pair_rows)
-paired.to_csv(DATA / '五方案配对统计.csv', index=False)
+paired.to_csv(DATA / '四方案配对统计.csv', index=False)
 
 # ---------------- timing / search tables ----------------
 time_rows = []
@@ -278,7 +281,7 @@ for s in SCHEMES:
         'solver_ms_p95': d.get('SolverMsP95'),
         'solver_ms_max': d.get('SolverMsMax'),
     })
-pd.DataFrame(overall_rows).to_csv(DATA / '五方案总体汇总.csv', index=False)
+pd.DataFrame(overall_rows).to_csv(DATA / '四方案总体汇总.csv', index=False)
 
 # extra convenient facts
 loss = df[df['Dyn2S_LossRound'] == 1]

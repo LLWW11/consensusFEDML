@@ -17,19 +17,19 @@ plt.rcParams['font.family'] = 'sans-serif'
 plt.rcParams['axes.unicode_minus'] = False
 plt.rcParams['font.size'] = 10
 
-cells = pd.read_csv(DATA / '五方案分档统计.csv')
+cells = pd.read_csv(DATA / '四方案分档统计.csv')
 df = pd.read_csv(DATA / 'per_snapshot.csv')
 topos = ['Metro', 'OPEN', 'USNET', 'Germany50', 'TA2']
 U = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]
 
+# 四方案配色：蓝 / 青绿 / 琥珀 / 玫红，冷暖交替、色相间隔大，并辅以线型与标记区分。
 STYLE = {
-    'Fixed2': dict(label='两阶段最大流 · 固定边缘', color='#526586', ls='--', marker='s'),
-    'HistDyn': dict(label='两阶段最大流 · 动态搜索（历史批）', color='#c25410', ls=':', marker='^'),
-    'MCMFFixed': dict(label='MCMF · 固定边缘', color='#007973', ls='-.', marker='o'),
-    'MCMFDyn': dict(label='MCMF · 动态选边', color='#8a4f9e', ls='-', marker='D'),
-    'Dyn2S': dict(label='两阶段最大流 · 动态搜索（服务器同批）', color='#b02a37', ls='-', marker='v'),
+    'Fixed2': dict(label='两阶段最大流 · 固定边缘', color='#2563EB', ls='--', marker='s', lw=2.0, ms=5.2),
+    'MCMFFixed': dict(label='MCMF · 固定边缘', color='#0D9488', ls='-.', marker='o', lw=2.0, ms=5.4),
+    'MCMFDyn': dict(label='MCMF · 动态选边', color='#D97706', ls=':', marker='D', lw=2.1, ms=5.2),
+    'Dyn2S': dict(label='两阶段最大流 · 动态搜索（服务器同批）', color='#E11D48', ls='-', marker='v', lw=2.7, ms=6.2),
 }
-SCHEMES = ['Fixed2', 'HistDyn', 'MCMFFixed', 'MCMFDyn', 'Dyn2S']
+SCHEMES = ['Fixed2', 'MCMFFixed', 'MCMFDyn', 'Dyn2S']
 PANELS = ['五拓扑等权平均'] + topos
 
 
@@ -62,9 +62,10 @@ def multi_panel(field, title, ylabel, fname, subtitle, footnote, ylim=None):
             y = panel_data(s, field, panel).values
             if field in ('Full', 'Zero'):
                 y = y * 100
-            ax.plot(U, y, color=st['color'], linestyle=st['ls'], linewidth=2.0,
-                    marker=st['marker'], markersize=5.2, markerfacecolor='white',
-                    markeredgecolor=st['color'], markeredgewidth=1.4,
+            ax.plot(U, y, color=st['color'], linestyle=st['ls'], linewidth=st['lw'],
+                    marker=st['marker'], markersize=st['ms'], markerfacecolor='white',
+                    markeredgecolor=st['color'], markeredgewidth=1.5,
+                    dash_capstyle='round' if st['ls'] == ':' else 'butt',
                     label=st['label'], clip_on=False)
         style_ax(ax)
         ax.set_title(panel, loc='left', fontsize=11, fontweight='bold', color='#1f2933', pad=7)
@@ -74,7 +75,7 @@ def multi_panel(field, title, ylabel, fname, subtitle, footnote, ylim=None):
         ax.tick_params(axis='y', labelsize=8.5)
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, loc='upper center', bbox_to_anchor=(0.5, 0.905),
-               ncol=3, frameon=False, fontsize=9.5, handlelength=2.4, columnspacing=1.2)
+               ncol=4, frameon=False, fontsize=9.5, handlelength=2.4, columnspacing=1.1)
     fig.suptitle(title, x=0.07, y=0.985, ha='left', fontsize=20, fontweight='bold', color='#1f2933')
     fig.text(0.07, 0.935, subtitle, ha='left', fontsize=10, color='#5d5d5d')
     fig.text(0.07, 0.015, footnote, ha='left', fontsize=9.5, color='#5d5d5d')
@@ -85,10 +86,10 @@ def multi_panel(field, title, ylabel, fname, subtitle, footnote, ylim=None):
 
 multi_panel('Served', '平均成功交付人数', '人', '平均成功交付人数_补跑.png',
             '横轴为网络利用率 U。单位为人，越高越好。各面板纵轴独立定标。',
-            '每个拓扑每档 1,000 轮。新增红实线为服务器同批动态两阶段；橙点线为历史批动态两阶段，仅作参照。')
+            '每个拓扑每档 1,000 轮。玫红粗实线为服务器同批动态两阶段；蓝、青绿、琥珀三条为同批基线方案。')
 multi_panel('Full', '全员交付率', '%', '全员交付率_补跑.png',
             '非云客户端全部交付的轮次占比。各面板纵轴独立定标。',
-            '每个拓扑每档 1,000 轮。全员率与平均人数回答不同问题；历史批动态两阶段仅作参照。')
+            '每个拓扑每档 1,000 轮。全员率与平均人数回答不同问题；四条曲线均来自同一批 40,000 个快照。')
 multi_panel('Transport', '平均模拟传输时间', '模拟时间', '平均模拟传输时间_补跑.png',
             '按 100 + 16 × 最晚到云层计算，越低越好。各面板纵轴独立定标。',
             '每个拓扑每档 1,000 轮。新增动态两阶段保持固定 A5 的低层数，但同人数时仍略晚于动态 MCMF。')
@@ -111,9 +112,10 @@ for ax, panel in zip(axes, ['按利用率', '按拓扑']):
             x = np.arange(len(topos))
             ax.set_xticks(x)
             ax.set_xticklabels(topos)
-        ax.plot(x, y, color=st['color'], linestyle=st['ls'], linewidth=2.0,
-                marker=st['marker'], markersize=5.2, markerfacecolor='white',
-                markeredgecolor=st['color'], markeredgewidth=1.4, label=st['label'])
+        ax.plot(x, y, color=st['color'], linestyle=st['ls'], linewidth=st['lw'],
+                marker=st['marker'], markersize=st['ms'], markerfacecolor='white',
+                markeredgecolor=st['color'], markeredgewidth=1.5,
+                dash_capstyle='round' if st['ls'] == ':' else 'butt', label=st['label'])
     ax.set_yscale('log')
     ax.set_ylabel('平均求解耗时（ms，对数轴）')
     ax.set_title(panel, loc='left', fontsize=12, fontweight='bold', color='#1f2933', pad=7)
